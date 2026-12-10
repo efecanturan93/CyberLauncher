@@ -30,10 +30,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFF0A0E17)
-                ) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Color(`0xFF0A0E17)) {
                     CyberLauncherScreen()
                 }
             }
@@ -54,16 +51,9 @@ fun CyberLauncherScreen() {
 
     val installedApps = remember {
         val pm = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN, null).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-        }
+        val intent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
         pm.queryIntentActivities(intent, 0)
-            .map {
-                AppInfo(
-                    name = it.loadLabel(pm).toString(),
-                    packageName = it.activityInfo.packageName
-                )
-            }
+            .map { AppInfo(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
             .filter { it.packageName != context.packageName }
             .distinctBy { it.packageName }
             .sortedBy { it.name.lowercase() }
@@ -74,28 +64,16 @@ fun CyberLauncherScreen() {
         else installedApps.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
 
-    val currentTime = remember {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-    }
+    val currentTime = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .padding(16.dp)
-    ) {
-        // Üst Sistem & XP Kartı
+    Column(modifier = Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF131B2E)),
             shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { xpCount += 10 }
+            modifier = Modifier.fillMaxWidth().clickable { xpCount += 10 }
         ) {
             Row(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .fillMaxWidth(),
+                modifier = Modifier.padding(16.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -103,18 +81,10 @@ fun CyberLauncherScreen() {
                     Text(text = currentTime, fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Color(0xFF00F0FF))
                     Text(text = "SİSTEM AKTİF • XP: $xpCount", fontSize = 12.sp, color = Color(0xFF94A3B8))
                 }
-                Text(
-                    text = "ENERJİ %$batteryLevel",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF10B981)
-                )
+                Text(text = "ENERJİ %$batteryLevel", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
             }
         }
-
         Spacer(modifier = Modifier.height(12.dp))
-
-        // Komut & Arama Çubuğu
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
@@ -123,28 +93,17 @@ fun CyberLauncherScreen() {
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         )
-
         Spacer(modifier = Modifier.height(12.dp))
-
-        // Uygulama Akışı
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(filteredApps) { app ->
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF131B2E)),
+                    colors = CardDefaults.cardColors(containerColor = Color(`0xFF131B2E)),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
-                            if (launchIntent != null) context.startActivity(launchIntent)
-                        }
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { context.startActivity(it) }
+                    }
                 ) {
-                    Text(
-                        text = app.name,
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        modifier = Modifier.padding(16.dp)
-                    )
+                    Text(text = app.name, color = Color.White, fontSize = 16.sp, modifier = Modifier.padding(16.dp))
                 }
             }
         }
