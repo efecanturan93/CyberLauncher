@@ -50,7 +50,7 @@ fun CyberHubScreen() {
     var searchQuery by remember { mutableStateOf("") }
     var xpCount by remember { mutableIntStateOf(240) }
     var combo by remember { mutableIntStateOf(1) }
-    var activeMode by remember { mutableStateOf("ODaK") }
+    var activeMode by remember { mutableStateOf("ODAK") }
     val quickNotes = remember { mutableStateListOf("Kahve al", "CyberLauncher geliştir") }
 
     val accentColor = when (activeMode) {
@@ -64,11 +64,11 @@ fun CyberHubScreen() {
         bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
     }
 
-    val freeRamPb = remember {
+    val freeRamPc = remember {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mi = ActivityManager.MemoryInfo()
         am.getMemoryInfo(mi)
-        (((mi.availMem.toFloat() / mi.totalMem.toFloat()) * 100).toInt()
+        ((mi.availMem.toFloat() / mi.totalMem.toFloat()) * 100).toInt()
     }
 
     val installedApps = remember {
@@ -83,16 +83,16 @@ fun CyberHubScreen() {
 
     val mathResult = remember(searchQuery) {
         val clean = searchQuery.replace(" ", "")
-        val match = Regex("^(\\d+)[+-*/](\\d+)$").find(clean)
+        val match = Regex("^(\\d+)([+\\-*/])(\\d+)$").find(clean)
         if (match != null) {
             val (a, op, b) = match.destructured
             val x = a.toDouble()
             val y = b.toDouble()
             when (op) {
-                "+" -> "J%p" = " + (x + y)
-                "-" -> "%p" = " + (x - y)
-                "*" -> "%p" = " + (x * y)
-                "/" -> if (y != 0.0) "%p" = " + (x / y) else "Tanımsız"
+                "+" -> "%s = %.2f".format(clean, x + y)
+                "-" -> "%s = %.2f".format(clean, x - y)
+                "*" -> "%s = %.2f".format(clean, x * y)
+                "/" -> if (y != 0.0) "%s = %.2f".format(clean, x / y) else "Tanımsız"
                 else -> null
             }
         } else null
@@ -104,7 +104,7 @@ fun CyberHubScreen() {
     }
 
     val currentTime = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
-    val currentDate = remember { SimpleDateFormat("dd MMM EDED", Locale("tr", "TP")).format(Date()).uppercase() }
+    val currentDate = remember { SimpleDateFormat("dd MMM EEEE", Locale("tr", "TR")).format(Date()).uppercase() }
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -117,12 +117,11 @@ fun CyberHubScreen() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(`0xFF060913), Color(0xFF0F172A))))
+            .background(Brush.verticalGradient(listOf(Color(0xFF060913), Color(0xFF0F172A))))
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        // 1. Üst Mod Seçici & XP Barı
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -133,8 +132,8 @@ fun CyberHubScreen() {
                     val selected = activeMode == mode
                     Box(
                         modifier = Modifier
-                            .background(if (selected) accentColor.copy(alpha = 0.25f) else Color(`0xFF162033), RoundedCornerShape(20.dp))
-                            .border(1.dp, if (selected) accentColor else Color(`0xFF1E293B), RoundedCornerShape(20.dp))
+                            .background(if (selected) accentColor.copy(alpha = 0.25f) else Color(0xFF162033), RoundedCornerShape(20.dp))
+                            .border(1.dp, if (selected) accentColor else Color(0xFF1E293B), RoundedCornerShape(20.dp))
                             .clickable { activeMode = mode }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
@@ -142,12 +141,11 @@ fun CyberHubScreen() {
                     }
                 }
             }
-            Text(text = "LVL ${xpCount / 100} • $xpCount XP", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text(text = "LVL \${xpCount / 100} • \$xpCount XP", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // 2. Canlı Sistem & Enerji Çekirdeği Kartı
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF111A2E)),
             shape = RoundedCornerShape(20.dp),
@@ -162,9 +160,8 @@ fun CyberHubScreen() {
                     Text(text = currentDate, fontSize = 11.sp, color = accentColor, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     Text(text = currentTime, fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = "PÄL %%batteryLevel • BOŞ RAM %$freeRamPc", fontSize = 12.sp, color = Color(0xFF10B981), fontFamily = FontFamily.Monospace)
+                    Text(text = "PİL %\$batteryLevel • BOŞ RAM %\$freeRamPc", fontSize = 12.sp, color = Color(0xFF10B981), fontFamily = FontFamily.Monospace)
                 }
-                // Etkileşimli Enerji Çekirdeği
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -176,7 +173,7 @@ fun CyberHubScreen() {
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(text = "CORE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accentColor)
-                        Text(text = "$xcombo", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                        Text(text = "\${combo}x", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                     }
                 }
             }
@@ -184,11 +181,10 @@ fun CyberHubScreen() {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // 3. Akıllı Komut Satırı (Arama + Hesap Makinesi + Hñylı Not)
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Uygulama ara, 125*8 veya not: mınc��k al...", color = Color(`x0FF64748B), fontSize = 13.sp) },
+            placeholder = { Text("Uygulama ara, 125*8 veya not: müzik al...", color = Color(0xFF64748B), fontSize = 13.sp) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
@@ -197,7 +193,7 @@ fun CyberHubScreen() {
         if (mathResult != null) {
             Spacer(modifier = Modifier.height(8.dp))
             Card(colors = CardDefaults.cardColors(containerColor = accentColor.copy(alpha = 0.2f)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(text = "HESAP SONUCU: $mathResult", color = accentColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
+                Text(text = "HESAP SONUCU: \$mathResult", color = accentColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
             }
         }
 
@@ -215,7 +211,6 @@ fun CyberHubScreen() {
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 4. Canlı Not & Görev Kartı
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF111A2E)),
             shape = RoundedCornerShape(16.dp),
@@ -229,7 +224,7 @@ fun CyberHubScreen() {
                 } else {
                     quickNotes.toList().forEach { note ->
                         Text(
-                            text = "▸ $note",
+                            text = "▪ \$note",
                             color = Color.White,
                             fontSize = 14.sp,
                             modifier = Modifier.fillMaxWidth().clickable { quickNotes.remove(note); xpCount += 15 }.padding(vertical = 4.dp)
@@ -243,14 +238,13 @@ fun CyberHubScreen() {
         Text(text = "UYGULAMA BULUTU", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8))
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 5. 2 Sütunlu Dinamik Uygulama Bulutu
         filteredApps.chunked(2).forEach { rowApps ->
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowApps.forEach { app ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF131B2E)),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).border(1.dp, Color(0xFF1E2A3B), RoundedCornerShape(14.dp)).clickable {
+                        modifier = Modifier.weight(1f).border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp)).clickable {
                             context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { context.startActivity(it) }
                         }
                     ) {
