@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -396,7 +397,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val textPrimary = Color(0xFFF1F5F9)
     val textMuted = Color(0xFF94A3B8)
 
-    // Varsayılan Not Uygulaması Hızlı Seçim Penceresi
     if (showQuickNoteAppDialog) {
         AlertDialog(
             onDismissRequest = { showQuickNoteAppDialog = false },
@@ -464,7 +464,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         )
     }
 
-    // Şehir Seçim Penceresi
     if (showCityDialog) {
         AlertDialog(
             onDismissRequest = { showCityDialog = false },
@@ -522,7 +521,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         )
     }
 
-    // Not Silme Onay Penceresi
     if (noteToDelete != null) {
         AlertDialog(
             onDismissRequest = { noteToDelete = null },
@@ -554,7 +552,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         )
     }
 
-    // Canlı Pil Göstergesi
     var batteryLevel by remember {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         mutableIntStateOf(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
@@ -684,6 +681,13 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         label = "scale"
     )
 
+    // Geri tusu sadece Dock duzenlemeyi kapatir; arama kutusunu temizlemez ve uygulamayi yeniden baslatmaz
+    BackHandler(enabled = true) {
+        if (editDockMode) {
+            editDockMode = false
+        }
+    }
+
     val shortTargetLabel = if (noteAppPkg == "ASK") "Uyg. Seç" else noteAppName.take(10)
 
     Column(
@@ -717,7 +721,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
-        // Üst Hava Durumu, Tarih ve Yağmur Durumu Şeridi
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(14.dp),
@@ -769,7 +772,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Sistem Durum ve RAM Boost Kartı
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(20.dp),
@@ -881,7 +883,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Arama ve Komut Kutusu (Sağda Tek Dokunuşla Temizleme Çarpısı '✕')
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
