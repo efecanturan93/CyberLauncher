@@ -12,9 +12,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -22,10 +24,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -126,6 +130,30 @@ fun getFreeRamMb(context: Context): Long {
     val mi = ActivityManager.MemoryInfo()
     am.getMemoryInfo(mi)
     return mi.availMem / (1024 * 1024)
+}
+
+fun openAppInfoSettings(context: Context, packageName: String) {
+    try {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:$packageName")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        Toast.makeText(context, "Uygulama bilgisi açılamadı", Toast.LENGTH_SHORT).show()
+    }
+}
+
+fun uninstallAppPackage(context: Context, packageName: String) {
+    try {
+        val intent = Intent(Intent.ACTION_DELETE).apply {
+            data = Uri.parse("package:$packageName")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        Toast.makeText(context, "Bu uygulama kaldırılamıyor", Toast.LENGTH_SHORT).show()
+    }
 }
 
 fun sendTextToSelectedNoteApp(context: Context, noteText: String) {
@@ -251,6 +279,7 @@ suspend fun fetchWeatherInfo(context: Context): WeatherState = withContext(Dispa
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetHost) {
     val context = LocalContext.current
@@ -264,11 +293,25 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var gestureDown by remember { mutableStateOf(prefs.getString("gesture_down", "NOTIF") ?: "NOTIF") }
     var gestureRight by remember { mutableStateOf(prefs.getString("gesture_right", "CAMERA") ?: "CAMERA") }
     var gestureLeft by remember { mutableStateOf(prefs.getString("gesture_left", "NONE") ?: "NONE") }
-    var gestureDouble by remember { mutableStateOf(prefs.getString("gesture_double", "BOOST") ?: "BOOST") }
+    var gestureDouble by remember { mutableStateOf(prefs.getString("gesture_double", "LOCK") ?: "LOCK") }
     var showDock by remember { mutableStateOf(prefs.getBoolean("mod_dock", true)) }
     var showWidget by remember { mutableStateOf(prefs.getBoolean("mod_widget", true)) }
     var showNotes by remember { mutableStateOf(prefs.getBoolean("mod_notes", true)) }
     var gridCols by remember { mutableIntStateOf(prefs.getInt("grid_cols", 2)) }
+
+    var appRefreshTrigger by remember { mutableIntStateOf(0) }
+    var longPressedApp by remember { mutableStateOf<AppInfo?>(null) }
+
+    val hiddenPackages = remember {
+        mutableStateListOf<String>().apply {
+            val raw = prefs.getString("hidden_pkgs", "") ?: ""
+            addAll(raw.split(",").filter { it.isNotBlank() })
+        }
+    }
+
+    fun saveHiddenPackages() {
+        prefs.edit().putString("hidden_pkgs", hiddenPackages.joinToString(",")).apply()
+    }
 
     var weather by remember { mutableStateOf(WeatherState()) }
     var weatherRefreshTrigger by remember { mutableIntStateOf(0) }
@@ -300,12 +343,18 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 gestureDown = prefs.getString("gesture_down", "NOTIF") ?: "NOTIF"
                 gestureRight = prefs.getString("gesture_right", "CAMERA") ?: "CAMERA"
                 gestureLeft = prefs.getString("gesture_left", "NONE") ?: "NONE"
-                gestureDouble = prefs.getString("gesture_double", "BOOST") ?: "BOOST"
+                gestureDouble = prefs.getString("gesture_double", "LOCK") ?: "LOCK"
                 showDock = prefs.getBoolean("mod_dock", true)
                 showWidget = prefs.getBoolean("mod_widget", true)
                 showNotes = prefs.getBoolean("mod_notes", true)
                 gridCols = prefs.getInt("grid_cols", 2)
                 cityInput = prefs.getString("weather_city", "İzmir") ?: "İzmir"
+
+                val rawHidden = prefs.getString("hidden_pkgs", "") ?: ""
+                hiddenPackages.clear()
+                hiddenPackages.addAll(rawHidden.split(",").filter { it.isNotBlank() })
+
+                appRefreshTrigger++
                 weatherRefreshTrigger++
             }
         }
@@ -396,6 +445,202 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val cardBorder = Color(0xFF2B374F)
     val textPrimary = Color(0xFFF1F5F9)
     val textMuted = Color(0xFF94A3B8)
+
+    var batteryLevel by remember {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        mutableIntStateOf(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
+    }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                if (level >= 0 && scale > 0) {
+                    batteryLevel = (level * 100) / scale
+                }
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val sticky = context.registerReceiver(receiver, filter)
+        sticky?.let {
+            val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = it.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            if (level >= 0 && scale > 0) batteryLevel = (level * 100) / scale
+        }
+        onDispose {
+            try { context.unregisterReceiver(receiver) } catch (_: Exception) {}
+        }
+    }
+
+    val installedApps = remember(appRefreshTrigger) {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+        pm.queryIntentActivities(intent, 0)
+            .map {
+                AppInfo(
+                    name = it.loadLabel(pm).toString(),
+                    packageName = it.activityInfo.packageName,
+                    icon = it.loadIcon(pm).toBitmap(64, 64).asImageBitmap()
+                )
+            }
+            .distinctBy { it.packageName }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    fun performRamBoost() {
+        val beforeMb = getFreeRamMb(context)
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        installedApps.forEach { app ->
+            if (app.packageName != context.packageName) {
+                try { am.killBackgroundProcesses(app.packageName) } catch (_: Exception) {}
+            }
+        }
+        System.gc()
+        val afterMb = getFreeRamMb(context)
+        val freed = (afterMb - beforeMb).coerceAtLeast(18L)
+        freeRamPc = getFreeRamPercent(context)
+        boostStatus = "+${freed} MB AÇILDI!"
+    }
+
+    fun triggerGesture(action: String) {
+        when (action) {
+            "NOTIF" -> expandNotifications(context)
+            "CAMERA" -> {
+                try { context.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) } catch (_: Exception) {}
+            }
+            "BOOST" -> performRamBoost()
+            "LOCK" -> CyberLockService.lockScreen(context)
+        }
+    }
+
+    fun openApp(packageName: String) {
+        if (packageName == context.packageName) {
+            context.startActivity(Intent(context, DesignerActivity::class.java))
+        } else {
+            context.packageManager.getLaunchIntentForPackage(packageName)?.let { context.startActivity(it) }
+        }
+    }
+
+    val savedDockStr = prefs.getString("dock_pkgs", "") ?: ""
+    val dockPackages = remember {
+        mutableStateListOf<String>().apply {
+            if (savedDockStr.isNotBlank()) {
+                addAll(savedDockStr.split(",").filter { it.isNotBlank() })
+            } else {
+                addAll(installedApps.filter { it.packageName != context.packageName }.take(4).map { it.packageName })
+            }
+        }
+    }
+    var editDockMode by remember { mutableStateOf(false) }
+
+    fun saveDock() {
+        prefs.edit().putString("dock_pkgs", dockPackages.joinToString(",")).apply()
+    }
+
+    // Uygulama Uzun Basma Eylem Penceresi
+    longPressedApp?.let { targetApp ->
+        val inDock = dockPackages.contains(targetApp.packageName)
+        AlertDialog(
+            onDismissRequest = { longPressedApp = null },
+            containerColor = cardBg,
+            titleContentColor = textPrimary,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(bitmap = targetApp.icon, contentDescription = targetApp.name, modifier = Modifier.size(28.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(targetApp.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(bgTop, RoundedCornerShape(10.dp))
+                            .border(1.dp, cardBorder, RoundedCornerShape(10.dp))
+                            .clickable {
+                                if (inDock) {
+                                    dockPackages.remove(targetApp.packageName)
+                                } else if (dockPackages.size < 5) {
+                                    dockPackages.add(targetApp.packageName)
+                                } else {
+                                    Toast.makeText(context, "Dock en fazla 5 uygulama alabilir", Toast.LENGTH_SHORT).show()
+                                }
+                                saveDock()
+                                longPressedApp = null
+                            }
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(if (inDock) "Hızlı Erişimden (Dock) Çıkar" else "Hızlı Erişime (Dock) Ekle", color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(if (inDock) "−" else "+", color = accentColor, fontWeight = FontWeight.Bold)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(bgTop, RoundedCornerShape(10.dp))
+                            .border(1.dp, cardBorder, RoundedCornerShape(10.dp))
+                            .clickable {
+                                val pkg = targetApp.packageName
+                                longPressedApp = null
+                                openAppInfoSettings(context, pkg)
+                            }
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Uygulama Bilgisi & Ayarlar", color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("⚙", color = accentColor)
+                    }
+
+                    if (targetApp.packageName != context.packageName) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bgTop, RoundedCornerShape(10.dp))
+                                .border(1.dp, cardBorder, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (!hiddenPackages.contains(targetApp.packageName)) {
+                                        hiddenPackages.add(targetApp.packageName)
+                                        saveHiddenPackages()
+                                    }
+                                    longPressedApp = null
+                                    Toast.makeText(context, "${targetApp.name} gizlendi (Tasarımcı'dan geri açılabilir)", Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Listeden Gizle", color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("👁‍🗨", color = textMuted)
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFFFDA4AF).copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                                .border(1.dp, Color(0xFFFDA4AF).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    val pkg = targetApp.packageName
+                                    longPressedApp = null
+                                    uninstallAppPackage(context, pkg)
+                                }
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Uygulamayı Kaldır", color = Color(0xFFFDA4AF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("🗑", color = Color(0xFFFDA4AF))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { longPressedApp = null }) {
+                    Text("Kapat", color = accentColor, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 
     if (showQuickNoteAppDialog) {
         AlertDialog(
@@ -552,97 +797,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         )
     }
 
-    var batteryLevel by remember {
-        val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        mutableIntStateOf(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
-    }
-
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-                val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-                if (level >= 0 && scale > 0) {
-                    batteryLevel = (level * 100) / scale
-                }
-            }
-        }
-        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        val sticky = context.registerReceiver(receiver, filter)
-        sticky?.let {
-            val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = it.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-            if (level >= 0 && scale > 0) batteryLevel = (level * 100) / scale
-        }
-        onDispose {
-            try { context.unregisterReceiver(receiver) } catch (_: Exception) {}
-        }
-    }
-
-    val installedApps = remember {
-        val pm = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
-        pm.queryIntentActivities(intent, 0)
-            .map {
-                AppInfo(
-                    name = it.loadLabel(pm).toString(),
-                    packageName = it.activityInfo.packageName,
-                    icon = it.loadIcon(pm).toBitmap(64, 64).asImageBitmap()
-                )
-            }
-            .distinctBy { it.packageName }
-            .sortedBy { it.name.lowercase() }
-    }
-
-    fun performRamBoost() {
-        val beforeMb = getFreeRamMb(context)
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        installedApps.forEach { app ->
-            if (app.packageName != context.packageName) {
-                try { am.killBackgroundProcesses(app.packageName) } catch (_: Exception) {}
-            }
-        }
-        System.gc()
-        val afterMb = getFreeRamMb(context)
-        val freed = (afterMb - beforeMb).coerceAtLeast(18L)
-        freeRamPc = getFreeRamPercent(context)
-        boostStatus = "+${freed} MB AÇILDI!"
-    }
-
-    fun triggerGesture(action: String) {
-        when (action) {
-            "NOTIF" -> expandNotifications(context)
-            "CAMERA" -> {
-                try { context.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) } catch (_: Exception) {}
-            }
-            "BOOST" -> performRamBoost()
-        }
-    }
-
-    fun openApp(packageName: String) {
-        if (packageName == context.packageName) {
-            context.startActivity(Intent(context, DesignerActivity::class.java))
-        } else {
-            context.packageManager.getLaunchIntentForPackage(packageName)?.let { context.startActivity(it) }
-        }
-    }
-
-    val savedDockStr = prefs.getString("dock_pkgs", "") ?: ""
-    val dockPackages = remember {
-        mutableStateListOf<String>().apply {
-            if (savedDockStr.isNotBlank()) {
-                addAll(savedDockStr.split(",").filter { it.isNotBlank() })
-            } else {
-                addAll(installedApps.filter { it.packageName != context.packageName }.take(4).map { it.packageName })
-            }
-        }
-    }
-    var editDockMode by remember { mutableStateOf(false) }
-
-    fun saveDock() {
-        prefs.edit().putString("dock_pkgs", dockPackages.joinToString(",")).apply()
-    }
-
     val dockApps = remember(dockPackages.size, installedApps, editDockMode) {
         dockPackages.mapNotNull { pkg -> installedApps.find { it.packageName == pkg } }
     }
@@ -664,9 +818,10 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         } else null
     }
 
-    val filteredApps = remember(searchQuery, installedApps) {
-        if (searchQuery.isBlank() || searchQuery.startsWith("not:", true) || searchQuery.startsWith("keep:", true)) installedApps
-        else installedApps.filter { it.name.contains(searchQuery, ignoreCase = true) }
+    val filteredApps = remember(searchQuery, installedApps, hiddenPackages.size) {
+        val visibleApps = installedApps.filter { !hiddenPackages.contains(it.packageName) }
+        if (searchQuery.isBlank() || searchQuery.startsWith("not:", true) || searchQuery.startsWith("keep:", true)) visibleApps
+        else visibleApps.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
 
     val currentTime = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
@@ -681,7 +836,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         label = "scale"
     )
 
-    // Geri tusu sadece Dock duzenlemeyi kapatir; arama kutusunu temizlemez ve uygulamayi yeniden baslatmaz
     BackHandler(enabled = true) {
         if (editDockMode) {
             editDockMode = false
@@ -761,7 +915,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     )
                 }
                 Text(
-                    text = "${installedApps.size} UYG.",
+                    text = "${filteredApps.size} UYG.",
                     color = textMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -772,6 +926,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Saat & Sistem Kartı (Çift Dokunma ile Ekran Kilidi / Seçilen Eylem)
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(20.dp),
@@ -848,14 +1003,17 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .width(60.dp)
-                                    .clickable {
-                                        if (editDockMode) {
-                                            dockPackages.remove(app.packageName)
-                                            saveDock()
-                                        } else {
-                                            openApp(app.packageName)
-                                        }
-                                    }
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (editDockMode) {
+                                                dockPackages.remove(app.packageName)
+                                                saveDock()
+                                            } else {
+                                                openApp(app.packageName)
+                                            }
+                                        },
+                                        onLongClick = { longPressedApp = app }
+                                    )
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -1096,12 +1254,23 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         }
 
         Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = if (editDockMode) "FAVORİLERE EKLEMEK İÇİN UYGULAMAYA DOKUN" else "UYGULAMA BULUTU",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = accentColor
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (editDockMode) "FAVORİLERE EKLEMEK İÇİN UYGULAMAYA DOKUN" else "UYGULAMA BULUTU",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = accentColor
+            )
+            Text(
+                text = "Seçenekler: Basılı tut",
+                fontSize = 10.sp,
+                color = textMuted
+            )
+        }
         Spacer(modifier = Modifier.height(8.dp))
 
         filteredApps.chunked(gridCols).forEach { rowApps ->
@@ -1114,18 +1283,21 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                         modifier = Modifier
                             .weight(1f)
                             .border(1.dp, if (editDockMode && inDock) accentColor else cardBorder, RoundedCornerShape(14.dp))
-                            .clickable {
-                                if (editDockMode) {
-                                    if (inDock) {
-                                        dockPackages.remove(app.packageName)
-                                    } else if (dockPackages.size < 5) {
-                                        dockPackages.add(app.packageName)
+                            .combinedClickable(
+                                onClick = {
+                                    if (editDockMode) {
+                                        if (inDock) {
+                                            dockPackages.remove(app.packageName)
+                                        } else if (dockPackages.size < 5) {
+                                            dockPackages.add(app.packageName)
+                                        }
+                                        saveDock()
+                                    } else {
+                                        openApp(app.packageName)
                                     }
-                                    saveDock()
-                                } else {
-                                    openApp(app.packageName)
-                                }
-                            }
+                                },
+                                onLongClick = { longPressedApp = app }
+                            )
                     ) {
                         if (gridCols == 3) {
                             Column(

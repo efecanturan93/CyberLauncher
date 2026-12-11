@@ -121,12 +121,17 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
     var swipeDownAction by remember { mutableStateOf(prefs.getString("gesture_down", "NOTIF") ?: "NOTIF") }
     var swipeRightAction by remember { mutableStateOf(prefs.getString("gesture_right", "CAMERA") ?: "CAMERA") }
     var swipeLeftAction by remember { mutableStateOf(prefs.getString("gesture_left", "NONE") ?: "NONE") }
-    var doubleTapAction by remember { mutableStateOf(prefs.getString("gesture_double", "BOOST") ?: "BOOST") }
+    var doubleTapAction by remember { mutableStateOf(prefs.getString("gesture_double", "LOCK") ?: "LOCK") }
 
     var showDock by remember { mutableStateOf(prefs.getBoolean("mod_dock", true)) }
     var showWidget by remember { mutableStateOf(prefs.getBoolean("mod_widget", true)) }
     var showNotes by remember { mutableStateOf(prefs.getBoolean("mod_notes", true)) }
     var gridColumns by remember { mutableIntStateOf(prefs.getInt("grid_cols", 2)) }
+
+    var hiddenCount by remember {
+        val raw = prefs.getString("hidden_pkgs", "") ?: ""
+        mutableIntStateOf(raw.split(",").count { it.isNotBlank() })
+    }
 
     fun savePref(block: android.content.SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(block).apply()
@@ -418,14 +423,23 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 4. PARMAK HAREKETLERİ (JESTLER)
+        // 4. PARMAK HAREKETLERİ & EKRAN KİLİDİ
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "4. PARMAK HAREKETLERİ (JESTLER)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Text(text = "4. PARMAK HAREKETLERİ & EKRAN KİLİDİ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                GestureSelectorRow(
+                    title = "Çift Dokunma (Saat Kartı / Boş Alan)",
+                    options = listOf("LOCK" to "Ekranı Kilitle", "BOOST" to "RAM Boost", "NOTIF" to "Bildirim", "NONE" to "Kapalı"),
+                    selected = doubleTapAction,
+                    accent = previewAccent,
+                    onSelect = { doubleTapAction = it; savePref { putString("gesture_double", it) } }
+                )
                 Spacer(modifier = Modifier.height(10.dp))
 
                 GestureSelectorRow(
@@ -439,7 +453,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
                 GestureSelectorRow(
                     title = "Sağa Kaydır",
-                    options = listOf("CAMERA" to "Kamera", "BOOST" to "RAM Boost", "NONE" to "Kapalı"),
+                    options = listOf("CAMERA" to "Kamera", "BOOST" to "RAM Boost", "LOCK" to "Kilitle", "NONE" to "Kapalı"),
                     selected = swipeRightAction,
                     accent = previewAccent,
                     onSelect = { swipeRightAction = it; savePref { putString("gesture_right", it) } }
@@ -448,20 +462,34 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
                 GestureSelectorRow(
                     title = "Sola Kaydır",
-                    options = listOf("CAMERA" to "Kamera", "BOOST" to "RAM Boost", "NONE" to "Kapalı"),
+                    options = listOf("CAMERA" to "Kamera", "BOOST" to "RAM Boost", "LOCK" to "Kilitle", "NONE" to "Kapalı"),
                     selected = swipeLeftAction,
                     accent = previewAccent,
                     onSelect = { swipeLeftAction = it; savePref { putString("gesture_left", it) } }
                 )
-                Spacer(modifier = Modifier.height(10.dp))
 
-                GestureSelectorRow(
-                    title = "Çift Dokunma (Saat Kartı)",
-                    options = listOf("BOOST" to "RAM Boost", "NOTIF" to "Bildirim Paneli", "NONE" to "Kapalı"),
-                    selected = doubleTapAction,
-                    accent = previewAccent,
-                    onSelect = { doubleTapAction = it; savePref { putString("gesture_double", it) } }
-                )
+                Spacer(modifier = Modifier.height(10.dp))
+                val lockReady = CyberLockService.instance != null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (lockReady) Color(0xFF86EFAC).copy(alpha = 0.12f) else previewAccent.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                        .border(1.dp, if (lockReady) Color(0xFF86EFAC) else previewAccent, RoundedCornerShape(10.dp))
+                        .clickable {
+                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (lockReady) "Ekran Kilidi Servisi: AKTİF ✓" else "Ekran Kilidi İzni: Kapalı (Açmak için dokun)",
+                        color = if (lockReady) Color(0xFF86EFAC) else previewAccent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(text = "AYAR >", color = previewAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
 
@@ -508,6 +536,21 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                         }
                     }
                 }
+
+                if (hiddenCount > 0) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            savePref { putString("hidden_pkgs", "") }
+                            hiddenCount = 0
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = previewAccent.copy(alpha = 0.2f), contentColor = previewAccent),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Gizlenen Uygulamaları Geri Göster ($hiddenCount)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
 
@@ -543,9 +586,9 @@ fun GestureSelectorRow(
                         .background(if (isSel) accent.copy(alpha = 0.2f) else Color.Transparent, RoundedCornerShape(8.dp))
                         .border(1.dp, if (isSel) accent else Color(0xFF475569), RoundedCornerShape(8.dp))
                         .clickable { onSelect(key) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 9.dp, vertical = 6.dp)
                 ) {
-                    Text(text = label, color = if (isSel) accent else Color(0xFF94A3B8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(text = label, color = if (isSel) accent else Color(0xFF94A3B8), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

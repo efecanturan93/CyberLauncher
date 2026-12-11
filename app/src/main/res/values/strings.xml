@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CyberLauncher</string>
+    <string name="lock_service_desc">CyberLauncher ana ekranında çift dokunma ile ekranı kilitlemek için kullanılır. Hiçbir ekran verisi okunmaz veya kaydedilmez.</string>
+</resources>
