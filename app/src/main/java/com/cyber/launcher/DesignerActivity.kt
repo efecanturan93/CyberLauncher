@@ -168,7 +168,6 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // 1. PASTEL TEMA & RENK PALETİ
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
@@ -214,7 +213,6 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 2. HAVA DURUMU & ŞEHİR SEÇİMİ
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
@@ -286,7 +284,6 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 3. PARMAK HAREKETLERİ (JESTLER)
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
@@ -335,7 +332,6 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 4. ANA EKRAN MODÜLLERİ & DÜZEN
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),

@@ -379,7 +379,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val textPrimary = Color(0xFFF1F5F9)
     val textMuted = Color(0xFF94A3B8)
 
-    // Şehir Seçim Penceresi (Konum izni yoksa veya manuel seçim istenirse)
     if (showCityDialog) {
         AlertDialog(
             onDismissRequest = { showCityDialog = false },
@@ -445,7 +444,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             textContentColor = textMuted,
             title = { Text("Notu Sil", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
-                Text(""${noteToDelete}" notu silinsin mi?", fontSize = 13.sp, color = textPrimary)
+                Text("\"${noteToDelete}\" notu silinsin mi?", fontSize = 13.sp, color = textPrimary)
             },
             confirmButton = {
                 TextButton(
@@ -543,7 +542,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
     val mathResult = remember(searchQuery) {
         val clean = searchQuery.replace(" ", "")
-        val match = Regex("^(\d+)([+\-*/])(\d+)$").find(clean)
+        val match = Regex("^(\\d+)([+\\-*/])(\\d+)$").find(clean)
         if (match != null) {
             val (a, op, b) = match.destructured
             val x = a.toDouble()
@@ -606,7 +605,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
-        // Üst Hava Durumu, Tarih ve Yağmur Durumu Şeridi
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(14.dp),
@@ -658,7 +656,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Sistem Durum ve Çift Dokunma Destekli RAM Boost Kartı
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(20.dp),
