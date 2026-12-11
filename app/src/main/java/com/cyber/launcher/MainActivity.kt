@@ -6,8 +6,10 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.BatteryManager
@@ -125,36 +127,43 @@ fun getFreeRamMb(context: Context): Long {
     return mi.availMem / (1024 * 1024)
 }
 
-fun sendTextToGoogleKeep(context: Context, noteText: String) {
-    val keepPkg = "com.google.android.keep"
-    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+fun sendTextToSelectedNoteApp(context: Context, noteText: String) {
+    val prefs = context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE)
+    val targetPkg = prefs.getString("note_app_pkg", "ASK") ?: "ASK"
+
+    val baseSend = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, "CyberLauncher Notu")
         putExtra(Intent.EXTRA_TEXT, noteText)
-        setPackage(keepPkg)
     }
-    try {
-        context.startActivity(sendIntent)
-    } catch (_: Exception) {
-        val fallback = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, noteText)
-        }
+
+    if (targetPkg != "ASK" && targetPkg.isNotBlank()) {
+        val targeted = Intent(baseSend).apply { setPackage(targetPkg) }
         try {
-            context.startActivity(Intent.createChooser(fallback, "Notu Gönder"))
-        } catch (_: Exception) {
-            Toast.makeText(context, "Google Keep bulunamadı", Toast.LENGTH_SHORT).show()
-        }
+            context.startActivity(targeted)
+            return
+        } catch (_: Exception) {}
+    }
+
+    try {
+        context.startActivity(Intent.createChooser(baseSend, "Not Uygulaması Seç"))
+    } catch (_: Exception) {
+        Toast.makeText(context, "Paylaşılacak uygulama bulunamadı", Toast.LENGTH_SHORT).show()
     }
 }
 
-fun openGoogleKeepApp(context: Context) {
-    val launchIntent = context.packageManager.getLaunchIntentForPackage("com.google.android.keep")
-    if (launchIntent != null) {
-        context.startActivity(launchIntent)
-    } else {
-        Toast.makeText(context, "Google Keep yüklü değil", Toast.LENGTH_SHORT).show()
+fun openSelectedNoteApp(context: Context) {
+    val prefs = context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE)
+    val targetPkg = prefs.getString("note_app_pkg", "ASK") ?: "ASK"
+
+    if (targetPkg != "ASK" && targetPkg.isNotBlank()) {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPkg)
+        if (launchIntent != null) {
+            context.startActivity(launchIntent)
+            return
+        }
     }
+    sendTextToSelectedNoteApp(context, "")
 }
 
 fun weatherCodeToTurkish(code: Int): String {
@@ -248,6 +257,9 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val prefs = remember { context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE) }
 
     var themeId by remember { mutableStateOf(prefs.getString("theme_id", "SKY") ?: "SKY") }
+    var noteAppPkg by remember { mutableStateOf(prefs.getString("note_app_pkg", "ASK") ?: "ASK") }
+    var noteAppName by remember { mutableStateOf(prefs.getString("note_app_name", "Her Zaman Sor") ?: "Her Zaman Sor") }
+
     var gestureDown by remember { mutableStateOf(prefs.getString("gesture_down", "NOTIF") ?: "NOTIF") }
     var gestureRight by remember { mutableStateOf(prefs.getString("gesture_right", "CAMERA") ?: "CAMERA") }
     var gestureLeft by remember { mutableStateOf(prefs.getString("gesture_left", "NONE") ?: "NONE") }
@@ -261,6 +273,9 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var weatherRefreshTrigger by remember { mutableIntStateOf(0) }
     var showCityDialog by remember { mutableStateOf(false) }
     var cityInput by remember { mutableStateOf(prefs.getString("weather_city", "İzmir") ?: "İzmir") }
+
+    var showQuickNoteAppDialog by remember { mutableStateOf(false) }
+    val shareableNoteApps = remember { getAvailableNoteApps(context) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -279,6 +294,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 themeId = prefs.getString("theme_id", "SKY") ?: "SKY"
+                noteAppPkg = prefs.getString("note_app_pkg", "ASK") ?: "ASK"
+                noteAppName = prefs.getString("note_app_name", "Her Zaman Sor") ?: "Her Zaman Sor"
                 gestureDown = prefs.getString("gesture_down", "NOTIF") ?: "NOTIF"
                 gestureRight = prefs.getString("gesture_right", "CAMERA") ?: "CAMERA"
                 gestureLeft = prefs.getString("gesture_left", "NONE") ?: "NONE"
@@ -379,6 +396,75 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val textPrimary = Color(0xFFF1F5F9)
     val textMuted = Color(0xFF94A3B8)
 
+    // Varsayılan Not Uygulaması Hızlı Seçim Penceresi
+    if (showQuickNoteAppDialog) {
+        AlertDialog(
+            onDismissRequest = { showQuickNoteAppDialog = false },
+            containerColor = cardBg,
+            titleContentColor = textPrimary,
+            title = { Text("Varsayılan Not Uygulaması", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .background(if (noteAppPkg == "ASK") accentColor.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(10.dp))
+                            .border(1.dp, if (noteAppPkg == "ASK") accentColor else cardBorder, RoundedCornerShape(10.dp))
+                            .clickable {
+                                noteAppPkg = "ASK"
+                                noteAppName = "Her Zaman Sor"
+                                prefs.edit().putString("note_app_pkg", "ASK").putString("note_app_name", "Her Zaman Sor").apply()
+                                showQuickNoteAppDialog = false
+                            }
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Her Zaman Sor (Uygulama Seç)", color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        if (noteAppPkg == "ASK") Text("✓", color = accentColor, fontWeight = FontWeight.Bold)
+                    }
+
+                    shareableNoteApps.forEach { app ->
+                        val isSel = noteAppPkg == app.packageName
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .background(if (isSel) accentColor.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(10.dp))
+                                .border(1.dp, if (isSel) accentColor else cardBorder, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    noteAppPkg = app.packageName
+                                    noteAppName = app.label
+                                    prefs.edit().putString("note_app_pkg", app.packageName).putString("note_app_name", app.label).apply()
+                                    showQuickNoteAppDialog = false
+                                }
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = app.label,
+                                color = textPrimary,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSel) Text("✓", color = accentColor, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQuickNoteAppDialog = false }) {
+                    Text("Kapat", color = accentColor, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    // Şehir Seçim Penceresi
     if (showCityDialog) {
         AlertDialog(
             onDismissRequest = { showCityDialog = false },
@@ -436,6 +522,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         )
     }
 
+    // Not Silme Onay Penceresi
     if (noteToDelete != null) {
         AlertDialog(
             onDismissRequest = { noteToDelete = null },
@@ -467,9 +554,32 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         )
     }
 
-    val batteryLevel = remember {
+    // Canlı Pil Göstergesi
+    var batteryLevel by remember {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        mutableIntStateOf(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
+    }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                if (level >= 0 && scale > 0) {
+                    batteryLevel = (level * 100) / scale
+                }
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val sticky = context.registerReceiver(receiver, filter)
+        sticky?.let {
+            val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = it.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            if (level >= 0 && scale > 0) batteryLevel = (level * 100) / scale
+        }
+        onDispose {
+            try { context.unregisterReceiver(receiver) } catch (_: Exception) {}
+        }
     }
 
     val installedApps = remember {
@@ -574,6 +684,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         label = "scale"
     )
 
+    val shortTargetLabel = if (noteAppPkg == "ASK") "Uyg. Seç" else noteAppName.take(10)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -605,6 +717,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
+        // Üst Hava Durumu, Tarih ve Yağmur Durumu Şeridi
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(14.dp),
@@ -656,6 +769,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Sistem Durum ve RAM Boost Kartı
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(20.dp),
@@ -767,11 +881,31 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Arama ve Komut Kutusu (Sağda Tek Dokunuşla Temizleme Çarpısı '✕')
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Uygulama ara, not: ekle veya keep: gönder...", color = textMuted, fontSize = 13.sp) },
+            placeholder = { Text("Uygulama ara, 24*15 veya not: ekle...", color = textMuted, fontSize = 13.sp) },
             singleLine = true,
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .size(26.dp)
+                            .background(cardBorder, CircleShape)
+                            .clickable { searchQuery = "" }
+                    ) {
+                        Text(
+                            text = "✕",
+                            color = textPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            },
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = accentColor,
@@ -806,11 +940,11 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     onClick = {
                         val txt = searchQuery.substring(4).trim()
                         searchQuery = ""
-                        sendTextToGoogleKeep(context, txt)
+                        sendTextToSelectedNoteApp(context, txt)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = cardBg, contentColor = accentColor),
                     modifier = Modifier.weight(1f).border(1.dp, accentColor, RoundedCornerShape(20.dp))
-                ) { Text("Keep'e Aktar ↗", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                ) { Text("$shortTargetLabel ↗", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
 
@@ -820,11 +954,11 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 onClick = {
                     val txt = searchQuery.substring(5).trim()
                     searchQuery = ""
-                    sendTextToGoogleKeep(context, txt)
+                    sendTextToSelectedNoteApp(context, txt)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Google Keep'e Kaydet ↗", fontWeight = FontWeight.Bold) }
+            ) { Text("Not Uygulamasına Gönder ↗", fontWeight = FontWeight.Bold) }
         }
 
         if (showWidget) {
@@ -908,17 +1042,26 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(text = "HIZLI NOTLAR", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
-                        Text(
-                            text = "KEEP AÇ ↗",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = accentColor,
-                            modifier = Modifier.clickable { openGoogleKeepApp(context) }
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "VARSAYILAN: ${shortTargetLabel.uppercase()}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = textMuted,
+                                modifier = Modifier.clickable { showQuickNoteAppDialog = true }
+                            )
+                            Text(
+                                text = "AÇ ↗",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accentColor,
+                                modifier = Modifier.clickable { openSelectedNoteApp(context) }
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     if (quickNotes.isEmpty()) {
-                        Text(text = "Not yok. Yukarıya 'not: ...' veya 'keep: ...' yaz.", fontSize = 12.sp, color = textMuted)
+                        Text(text = "Not yok. Yukarıya 'not: ...' yazarak ekle.", fontSize = 12.sp, color = textMuted)
                     } else {
                         quickNotes.toList().forEach { note ->
                             Row(
@@ -935,13 +1078,13 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                                     }
                                 )
                                 Text(
-                                    text = "Keep ↗",
+                                    text = "$shortTargetLabel ↗",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = accentColor,
                                     modifier = Modifier
                                         .background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
-                                        .clickable { sendTextToGoogleKeep(context, note) }
+                                        .clickable { sendTextToSelectedNoteApp(context, note) }
                                         .padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }

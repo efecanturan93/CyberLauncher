@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -35,6 +36,28 @@ fun isDefaultLauncher(context: Context): Boolean {
     val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
     val resolveInfo = context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
     return resolveInfo?.activityInfo?.packageName == context.packageName
+}
+
+data class NoteTargetApp(val label: String, val packageName: String)
+
+fun getAvailableNoteApps(context: Context): List<NoteTargetApp> {
+    val pm = context.packageManager
+    val shareIntent = Intent(Intent.ACTION_SEND).apply { type = "text/plain" }
+    return pm.queryIntentActivities(shareIntent, 0)
+        .map {
+            NoteTargetApp(
+                label = it.loadLabel(pm).toString(),
+                packageName = it.activityInfo.packageName
+            )
+        }
+        .filter { it.packageName != context.packageName }
+        .distinctBy { it.packageName }
+        .sortedWith(
+            compareByDescending<NoteTargetApp> {
+                val lower = "${it.label} ${it.packageName}".lowercase()
+                lower.contains("keep") || lower.contains("note") || lower.contains("not") || lower.contains("notion") || lower.contains("memo")
+            }.thenBy { it.label.lowercase() }
+        )
 }
 
 class DesignerActivity : ComponentActivity() {
@@ -90,6 +113,11 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
     var weatherMode by remember { mutableStateOf(prefs.getString("weather_mode", "AUTO") ?: "AUTO") }
     var customCity by remember { mutableStateOf(prefs.getString("weather_city", "İzmir") ?: "İzmir") }
 
+    var noteAppPkg by remember { mutableStateOf(prefs.getString("note_app_pkg", "ASK") ?: "ASK") }
+    var noteAppName by remember { mutableStateOf(prefs.getString("note_app_name", "Her Zaman Sor") ?: "Her Zaman Sor") }
+    var showNoteAppPicker by remember { mutableStateOf(false) }
+    val shareableApps = remember { getAvailableNoteApps(context) }
+
     var swipeDownAction by remember { mutableStateOf(prefs.getString("gesture_down", "NOTIF") ?: "NOTIF") }
     var swipeRightAction by remember { mutableStateOf(prefs.getString("gesture_right", "CAMERA") ?: "CAMERA") }
     var swipeLeftAction by remember { mutableStateOf(prefs.getString("gesture_left", "NONE") ?: "NONE") }
@@ -115,6 +143,79 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
     val bgBottom = Color(0xFF161D2C)
     val cardBg = Color(0xFF1C2536)
     val cardBorder = Color(0xFF2B374F)
+
+    if (showNoteAppPicker) {
+        AlertDialog(
+            onDismissRequest = { showNoteAppPicker = false },
+            containerColor = cardBg,
+            titleContentColor = Color(0xFFF1F5F9),
+            title = { Text("Varsayılan Not Uygulaması Seç", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .background(if (noteAppPkg == "ASK") previewAccent.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(10.dp))
+                            .border(1.dp, if (noteAppPkg == "ASK") previewAccent else cardBorder, RoundedCornerShape(10.dp))
+                            .clickable {
+                                noteAppPkg = "ASK"
+                                noteAppName = "Her Zaman Sor"
+                                savePref {
+                                    putString("note_app_pkg", "ASK")
+                                    putString("note_app_name", "Her Zaman Sor")
+                                }
+                                showNoteAppPicker = false
+                            }
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Her Zaman Sor (Uygulama Listesi)", color = Color(0xFFF1F5F9), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        if (noteAppPkg == "ASK") Text("✓", color = previewAccent, fontWeight = FontWeight.Bold)
+                    }
+
+                    shareableApps.forEach { app ->
+                        val isSel = noteAppPkg == app.packageName
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .background(if (isSel) previewAccent.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(10.dp))
+                                .border(1.dp, if (isSel) previewAccent else cardBorder, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    noteAppPkg = app.packageName
+                                    noteAppName = app.label
+                                    savePref {
+                                        putString("note_app_pkg", app.packageName)
+                                        putString("note_app_name", app.label)
+                                    }
+                                    showNoteAppPicker = false
+                                }
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = app.label,
+                                color = Color(0xFFF1F5F9),
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSel) Text("✓", color = previewAccent, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showNoteAppPicker = false }) {
+                    Text("Kapat", color = previewAccent, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -168,6 +269,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        // 1. PASTEL TEMA & RENK PALETİ
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
@@ -213,6 +315,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        // 2. HAVA DURUMU & ŞEHİR SEÇİMİ
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
@@ -284,13 +387,45 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        // 3. VARSAYILAN NOT UYGULAMASI SEÇİMİ
+        Card(
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+                .clickable { showNoteAppPicker = true }
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "3. VARSAYILAN NOT UYGULAMASI", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(text = noteAppName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
+                    Text(text = "Notları aktarırken kullanılacak hedef uygulama", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                }
+                Text(
+                    text = "DEĞİŞTİR >",
+                    color = previewAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 4. PARMAK HAREKETLERİ (JESTLER)
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "3. PARMAK HAREKETLERİ (JESTLER)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Text(text = "4. PARMAK HAREKETLERİ (JESTLER)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
                 Spacer(modifier = Modifier.height(10.dp))
 
                 GestureSelectorRow(
@@ -332,13 +467,14 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        // 5. ANA EKRAN MODÜLLERİ & DÜZEN
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "4. ANA EKRAN MODÜLLERİ & DÜZEN", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Text(text = "5. ANA EKRAN MODÜLLERİ & DÜZEN", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ModuleSwitchRow("Hızlı Erişim Çubuğu (Dock)", showDock, previewAccent) {
