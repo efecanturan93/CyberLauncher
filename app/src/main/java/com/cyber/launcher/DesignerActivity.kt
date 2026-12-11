@@ -32,9 +32,8 @@ class DesignerActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 DesignerStudioScreen(onApplyAndGoHome = {
-                    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-                        addCategory(Intent.CATEGORY_HOME)
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    val homeIntent = Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                     }
                     startActivity(homeIntent)
                     finish()
@@ -68,7 +67,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
         "MINT" -> Color(0xFF86EFAC)
         "LAVENDER" -> Color(0xFFD8B4FE)
         "PEACH" -> Color(0xFFFDBA74)
-        else -> Color(0xFF93C5FD) // Pastel Gökyüzü
+        else -> Color(0xFF93C5FD)
     }
 
     val bgTop = Color(0xFF0F141F)
@@ -91,7 +90,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
         ) {
             Column {
                 Text(text = "CYBERLAUNCHER", fontSize = 11.sp, color = previewAccent, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                Text(text = "Tasarımcı & Kontrol Merkezi", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F5F9))
+                Text(text = "Tasarımcı & Kontrol Merkezi", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F5F9))
             }
             Button(
                 onClick = onApplyAndGoHome,
@@ -165,7 +164,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                     accent = previewAccent,
                     onSelect = { swipeDownAction = it; savePref { putString("gesture_down", it) } }
                 )
-                HorizontalDivider(color = cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 GestureSelectorRow(
                     title = "Sağa Kaydır",
@@ -174,7 +173,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                     accent = previewAccent,
                     onSelect = { swipeRightAction = it; savePref { putString("gesture_right", it) } }
                 )
-                HorizontalDivider(color = cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 GestureSelectorRow(
                     title = "Sola Kaydır",
@@ -183,7 +182,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                     accent = previewAccent,
                     onSelect = { swipeLeftAction = it; savePref { putString("gesture_left", it) } }
                 )
-                HorizontalDivider(color = cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 GestureSelectorRow(
                     title = "Çift Dokunma (Saat Kartı)",
