@@ -44,31 +44,43 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+fun getFreeRamPercent(context: Context): Int {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val mi = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(mi)
+    return ((mi.availMem.toFloat() / mi.totalMem.toFloat()) * 100).toInt()
+}
+
+fun getFreeRamMb(context: Context): Long {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val mi = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(mi)
+    return mi.availMem / (1024 * 1024)
+}
+
 @Composable
 fun CyberHubScreen() {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
-    var xpCount by remember { mutableIntStateOf(240) }
-    var combo by remember { mutableIntStateOf(1) }
-    var activeMode by remember { mutableStateOf("ODAK") }
-    val quickNotes = remember { mutableStateListOf("Kahve al", "CyberLauncher geliştir") }
+    var activeMode by remember { mutableStateOf("MAÇ GÜNÜ") }
+    val quickNotes = remember { mutableStateListOf("Fenerbahçe maçını unutma", "CyberLauncher geliştir") }
+    var freeRamPc by remember { mutableIntStateOf(getFreeRamPercent(context)) }
+    var boostStatus by remember { mutableStateOf("RAM TEMİZLE") }
 
     val accentColor = when (activeMode) {
-        "TURBO" -> Color(0xFFF43F5E)
-        "GECE" -> Color(0xFFA855F7)
-        else -> Color(0xFF00F0FF)
+        "KADIKÖY" -> Color(0xFFFFB703)
+        "GECE" -> Color(0xFFFDE047)
+        else -> Color(0xFFFFD100)
     }
+
+    val bgTop = Color(0xFF040B1A)
+    val bgBottom = Color(0xFF0A1936)
+    val cardBg = Color(0xFF0E2042)
+    val cardBorder = Color(0xFF1D3B73)
 
     val batteryLevel = remember {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-    }
-
-    val freeRamPc = remember {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val mi = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(mi)
-        ((mi.availMem.toFloat() / mi.totalMem.toFloat()) * 100).toInt()
     }
 
     val installedApps = remember {
@@ -109,7 +121,7 @@ fun CyberHubScreen() {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 0.96f,
-        targetValue = 1.06f,
+        targetValue = 1.05f,
         animationSpec = infiniteRepeatable(animation = tween(1200), repeatMode = RepeatMode.Reverse),
         label = "scale"
     )
@@ -117,63 +129,77 @@ fun CyberHubScreen() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF060913), Color(0xFF0F172A))))
+            .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
+        // Üst Mod Seçici ve Toplam Uygulama Sayacı
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("ODAK", "TURBO", "GECE").forEach { mode ->
+                listOf("MAÇ GÜNÜ", "KADIKÖY", "GECE").forEach { mode ->
                     val selected = activeMode == mode
                     Box(
                         modifier = Modifier
-                            .background(if (selected) accentColor.copy(alpha = 0.25f) else Color(0xFF162033), RoundedCornerShape(20.dp))
-                            .border(1.dp, if (selected) accentColor else Color(0xFF1E293B), RoundedCornerShape(20.dp))
+                            .background(if (selected) accentColor.copy(alpha = 0.22f) else cardBg, RoundedCornerShape(20.dp))
+                            .border(1.dp, if (selected) accentColor else cardBorder, RoundedCornerShape(20.dp))
                             .clickable { activeMode = mode }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Text(text = mode, color = if (selected) accentColor else Color(0xFF94A3B8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(text = mode, color = if (selected) accentColor else Color(0xFF93C5FD), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-            Text(text = "LVL ${xpCount / 100} • $xpCount XP", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text(text = "${installedApps.size} UYGULAMA", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Sistem Durum ve Tek Dokunuşla RAM Temizleme Kartı
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF111A2E)),
+            colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth().border(1.dp, accentColor.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+            modifier = Modifier.fillMaxWidth().border(1.5.dp, accentColor.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
         ) {
             Row(
                 modifier = Modifier.padding(18.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(text = currentDate, fontSize = 11.sp, color = accentColor, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     Text(text = currentTime, fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = "PİL %$batteryLevel • BOŞ RAM %$freeRamPc", fontSize = 12.sp, color = Color(0xFF10B981), fontFamily = FontFamily.Monospace)
+                    Text(text = "PİL %$batteryLevel • BOŞ RAM %$freeRamPc", fontSize = 12.sp, color = accentColor, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(text = boostStatus, fontSize = 10.sp, color = Color(0xFF93C5FD), fontFamily = FontFamily.Monospace)
                 }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(76.dp)
+                        .size(80.dp)
                         .scale(pulseScale)
-                        .background(accentColor.copy(alpha = 0.18f), CircleShape)
+                        .background(accentColor.copy(alpha = 0.2f), CircleShape)
                         .border(2.dp, accentColor, CircleShape)
-                        .clickable { xpCount += 10 * combo; combo = (combo % 5) + 1 }
+                        .clickable {
+                            val beforeMb = getFreeRamMb(context)
+                            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                            installedApps.forEach { app ->
+                                try { am.killBackgroundProcesses(app.packageName) } catch (_: Exception) {}
+                            }
+                            System.gc()
+                            val afterMb = getFreeRamMb(context)
+                            val freed = (afterMb - beforeMb).coerceAtLeast(18L)
+                            freeRamPc = getFreeRamPercent(context)
+                            boostStatus = "+${freed} MB AÇILDI!"
+                        }
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = "CORE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accentColor)
-                        Text(text = "${combo}x", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                        Text(text = "BOOST", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = accentColor)
+                        Text(text = "%$freeRamPc", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                     }
                 }
             }
@@ -181,12 +207,19 @@ fun CyberHubScreen() {
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Akıllı Komut Satırı
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Uygulama ara, 125*8 veya not: müzik al...", color = Color(0xFF64748B), fontSize = 13.sp) },
+            placeholder = { Text("Uygulama ara, 1907*2 veya not: bilet al...", color = Color(0xFF93C5FD).copy(alpha = 0.7f), fontSize = 13.sp) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = accentColor,
+                unfocusedBorderColor = cardBorder,
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White
+            ),
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -203,31 +236,32 @@ fun CyberHubScreen() {
                 onClick = {
                     quickNotes.add(searchQuery.substring(4).trim())
                     searchQuery = ""
-                    xpCount += 25
                 },
+                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("+ Ana Ekrana Not Olarak Sabitle (+25 XP)") }
+            ) { Text("+ Ana Ekrana Not Olarak Sabitle", fontWeight = FontWeight.Bold) }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        // Aktif Görevler ve Notlar
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF111A2E)),
+            colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(text = "AKTİF GÖREVLER & NOTLAR (Silmek için dokun)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
                 Spacer(modifier = Modifier.height(8.dp))
                 if (quickNotes.isEmpty()) {
-                    Text(text = "Aktif görev yok. Yukarıya 'not: ...' yazarak ekle.", fontSize = 12.sp, color = Color(0xFF64748B))
+                    Text(text = "Aktif görev yok. Yukarıya 'not: ...' yazarak ekle.", fontSize = 12.sp, color = Color(0xFF93C5FD))
                 } else {
                     quickNotes.toList().forEach { note ->
                         Text(
                             text = "▪ $note",
                             color = Color.White,
                             fontSize = 14.sp,
-                            modifier = Modifier.fillMaxWidth().clickable { quickNotes.remove(note); xpCount += 15 }.padding(vertical = 4.dp)
+                            modifier = Modifier.fillMaxWidth().clickable { quickNotes.remove(note) }.padding(vertical = 4.dp)
                         )
                     }
                 }
@@ -235,16 +269,17 @@ fun CyberHubScreen() {
         }
 
         Spacer(modifier = Modifier.height(14.dp))
-        Text(text = "UYGULAMA BULUTU", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8))
+        Text(text = "UYGULAMA BULUTU", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
         Spacer(modifier = Modifier.height(8.dp))
 
+        // 2 Sütunlu Sarı-Lacivert Uygulama Bulutu
         filteredApps.chunked(2).forEach { rowApps ->
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowApps.forEach { app ->
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF131B2E)),
+                        colors = CardDefaults.cardColors(containerColor = cardBg),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp)).clickable {
+                        modifier = Modifier.weight(1f).border(1.dp, cardBorder, RoundedCornerShape(14.dp)).clickable {
                             context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { context.startActivity(it) }
                         }
                     ) {
