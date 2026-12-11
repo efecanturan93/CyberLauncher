@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.Settings
@@ -34,6 +35,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,6 +84,28 @@ data class WeatherState(
     val condition: String = "Yükleniyor...",
     val rainInfo: String = "Yağmur: --%"
 )
+
+// Uygulama listesini bellekte tutarak ana ekrana her geciste tekrar yuklenmesini onler
+object AppCache {
+    var cachedApps: List<AppInfo> = emptyList()
+}
+
+suspend fun loadInstalledAppsAsync(context: Context): List<AppInfo> = withContext(Dispatchers.IO) {
+    val pm = context.packageManager
+    val intent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+    val list = pm.queryIntentActivities(intent, 0)
+        .map {
+            AppInfo(
+                name = it.loadLabel(pm).toString(),
+                packageName = it.activityInfo.packageName,
+                icon = it.loadIcon(pm).toBitmap(56, 56).asImageBitmap()
+            )
+        }
+        .distinctBy { it.packageName }
+        .sortedBy { it.name.lowercase() }
+    AppCache.cachedApps = list
+    list
+}
 
 class MainActivity : ComponentActivity() {
     lateinit var appWidgetManager: AppWidgetManager
@@ -299,8 +325,38 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var showNotes by remember { mutableStateOf(prefs.getBoolean("mod_notes", true)) }
     var gridCols by remember { mutableIntStateOf(prefs.getInt("grid_cols", 2)) }
 
-    var appRefreshTrigger by remember { mutableIntStateOf(0) }
+    var installedApps by remember { mutableStateOf(AppCache.cachedApps) }
+    var appReloadSignal by remember { mutableIntStateOf(0) }
     var longPressedApp by remember { mutableStateOf<AppInfo?>(null) }
+
+    // Uygulama yukleme/kaldirma olaylarini dinle (Sadece gerekince liste yenilenir)
+    DisposableEffect(context) {
+        val pkgReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                appReloadSignal++
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(pkgReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(pkgReceiver, filter)
+        }
+        onDispose {
+            try { context.unregisterReceiver(pkgReceiver) } catch (_: Exception) {}
+        }
+    }
+
+    LaunchedEffect(appReloadSignal) {
+        if (installedApps.isEmpty() || appReloadSignal > 0) {
+            installedApps = loadInstalledAppsAsync(context)
+        }
+    }
 
     val hiddenPackages = remember {
         mutableStateListOf<String>().apply {
@@ -314,6 +370,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     }
 
     var weather by remember { mutableStateOf(WeatherState()) }
+    var lastWeatherFetchMs by remember { mutableLongStateOf(0L) }
     var weatherRefreshTrigger by remember { mutableIntStateOf(0) }
     var showCityDialog by remember { mutableStateOf(false) }
     var cityInput by remember { mutableStateOf(prefs.getString("weather_city", "İzmir") ?: "İzmir") }
@@ -324,19 +381,23 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (!granted) {
-            showCityDialog = true
-        }
+        if (!granted) showCityDialog = true
+        lastWeatherFetchMs = 0L
         weatherRefreshTrigger++
     }
 
     LaunchedEffect(weatherRefreshTrigger) {
-        weather = fetchWeatherInfo(context)
+        val now = System.currentTimeMillis()
+        if (now - lastWeatherFetchMs > 15 * 60 * 1000L || weather.tempText == "--°C") {
+            weather = fetchWeatherInfo(context)
+            lastWeatherFetchMs = now
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                // Yalnizca hafif tercihleri oku; uygulama listesini veya ikonu yeniden yukleme!
                 themeId = prefs.getString("theme_id", "SKY") ?: "SKY"
                 noteAppPkg = prefs.getString("note_app_pkg", "ASK") ?: "ASK"
                 noteAppName = prefs.getString("note_app_name", "Her Zaman Sor") ?: "Her Zaman Sor"
@@ -351,11 +412,16 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 cityInput = prefs.getString("weather_city", "İzmir") ?: "İzmir"
 
                 val rawHidden = prefs.getString("hidden_pkgs", "") ?: ""
-                hiddenPackages.clear()
-                hiddenPackages.addAll(rawHidden.split(",").filter { it.isNotBlank() })
+                val newHidden = rawHidden.split(",").filter { it.isNotBlank() }
+                if (newHidden != hiddenPackages.toList()) {
+                    hiddenPackages.clear()
+                    hiddenPackages.addAll(newHidden)
+                }
 
-                appRefreshTrigger++
-                weatherRefreshTrigger++
+                // Hava durumunu yalnizca 15 dakikada bir yenile
+                if (System.currentTimeMillis() - lastWeatherFetchMs > 15 * 60 * 1000L) {
+                    weatherRefreshTrigger++
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -473,21 +539,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         }
     }
 
-    val installedApps = remember(appRefreshTrigger) {
-        val pm = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
-        pm.queryIntentActivities(intent, 0)
-            .map {
-                AppInfo(
-                    name = it.loadLabel(pm).toString(),
-                    packageName = it.activityInfo.packageName,
-                    icon = it.loadIcon(pm).toBitmap(64, 64).asImageBitmap()
-                )
-            }
-            .distinctBy { it.packageName }
-            .sortedBy { it.name.lowercase() }
-    }
-
     fun performRamBoost() {
         val beforeMb = getFreeRamMb(context)
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -527,18 +578,22 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         mutableStateListOf<String>().apply {
             if (savedDockStr.isNotBlank()) {
                 addAll(savedDockStr.split(",").filter { it.isNotBlank() })
-            } else {
-                addAll(installedApps.filter { it.packageName != context.packageName }.take(4).map { it.packageName })
             }
         }
     }
+
+    LaunchedEffect(installedApps) {
+        if (dockPackages.isEmpty() && savedDockStr.isBlank() && installedApps.isNotEmpty()) {
+            dockPackages.addAll(installedApps.filter { it.packageName != context.packageName }.take(4).map { it.packageName })
+        }
+    }
+
     var editDockMode by remember { mutableStateOf(false) }
 
     fun saveDock() {
         prefs.edit().putString("dock_pkgs", dockPackages.joinToString(",")).apply()
     }
 
-    // Uygulama Uzun Basma Eylem Penceresi
     longPressedApp?.let { targetApp ->
         val inDock = dockPackages.contains(targetApp.packageName)
         AlertDialog(
@@ -750,6 +805,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                                 .putString("weather_mode", "MANUAL")
                                 .putString("weather_city", cityInput.trim())
                                 .apply()
+                            lastWeatherFetchMs = 0L
                             weatherRefreshTrigger++
                         }
                         showCityDialog = false
@@ -824,9 +880,13 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         else visibleApps.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
 
+    val appRows = remember(filteredApps, gridCols) {
+        filteredApps.chunked(gridCols)
+    }
+
     val currentTime = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
     val currentDate = remember { SimpleDateFormat("dd MMM EEEE", Locale("tr", "TR")).format(Date()).uppercase() }
-    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -844,7 +904,10 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
     val shortTargetLabel = if (noteAppPkg == "ASK") "Uyg. Seç" else noteAppName.take(10)
 
-    Column(
+    // LazyColumn: Yalnizca ekranda gorunen satirlari cizerek ana ekrana gecisleri 60/120 FPS yapar
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(16.dp),
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
@@ -852,7 +915,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             .pointerInput(gestureDown, gestureRight, gestureLeft) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val atTop = scrollState.value == 0
+                    val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
                     var totalX = 0f
                     var totalY = 0f
                     do {
@@ -872,166 +935,168 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     }
                 }
             }
-            .verticalScroll(scrollState)
-            .padding(16.dp)
     ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
-                .clickable {
-                    val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                    val mode = prefs.getString("weather_mode", "AUTO") ?: "AUTO"
-                    if (mode == "AUTO" && !hasPerm) {
-                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    } else {
-                        showCityDialog = true
+        item(key = "header_weather") {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cardBg),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+                    .clickable {
+                        val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        val mode = prefs.getString("weather_mode", "AUTO") ?: "AUTO"
+                        if (mode == "AUTO" && !hasPerm) {
+                            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        } else {
+                            showCityDialog = true
+                        }
                     }
-                }
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (weather.cityLabel.isNotBlank()) "$currentDate • ${weather.cityLabel.uppercase()}" else currentDate,
+                            color = accentColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "${weather.tempText} • ${weather.condition} • ${weather.rainInfo}",
+                            color = textPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
-                        text = if (weather.cityLabel.isNotBlank()) "$currentDate • ${weather.cityLabel.uppercase()}" else currentDate,
-                        color = accentColor,
-                        fontSize = 11.sp,
+                        text = "${filteredApps.size} UYG.",
+                        color = textMuted,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${weather.tempText} • ${weather.condition} • ${weather.rainInfo}",
-                        color = textPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
-                Text(
-                    text = "${filteredApps.size} UYG.",
-                    color = textMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
             }
+            Spacer(modifier = Modifier.height(12.dp))
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Saat & Sistem Kartı (Çift Dokunma ile Ekran Kilidi / Seçilen Eylem)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.2.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-                .pointerInput(gestureDouble) {
-                    detectTapGestures(onDoubleTap = { triggerGesture(gestureDouble) })
-                }
-        ) {
-            Row(
-                modifier = Modifier.padding(18.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        item(key = "clock_card") {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = cardBg),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.2.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                    .pointerInput(gestureDouble) {
+                        detectTapGestures(onDoubleTap = { triggerGesture(gestureDouble) })
+                    }
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = currentTime, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, color = textPrimary)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = "PİL %$batteryLevel • BOŞ RAM %$freeRamPc", fontSize = 12.sp, color = accentColor, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    Text(text = boostStatus, fontSize = 10.sp, color = textMuted, fontFamily = FontFamily.Monospace)
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(80.dp)
-                        .scale(pulseScale)
-                        .background(accentColor.copy(alpha = 0.15f), CircleShape)
-                        .border(1.5.dp, accentColor.copy(alpha = 0.8f), CircleShape)
-                        .clickable { performRamBoost() }
+                Row(
+                    modifier = Modifier.padding(18.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = "BOOST", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = accentColor)
-                        Text(text = "%$freeRamPc", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = textPrimary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = currentTime, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, color = textPrimary)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(text = "PİL %$batteryLevel • BOŞ RAM %$freeRamPc", fontSize = 12.sp, color = accentColor, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        Text(text = boostStatus, fontSize = 10.sp, color = textMuted, fontFamily = FontFamily.Monospace)
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(80.dp)
+                            .scale(pulseScale)
+                            .background(accentColor.copy(alpha = 0.15f), CircleShape)
+                            .border(1.5.dp, accentColor.copy(alpha = 0.8f), CircleShape)
+                            .clickable { performRamBoost() }
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(text = "BOOST", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = accentColor)
+                            Text(text = "%$freeRamPc", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = textPrimary)
+                        }
                     }
                 }
             }
         }
 
         if (showDock) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = cardBg),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (editDockMode) "AŞAĞIDAN EN FAZLA 5 UYGULAMA SEÇ" else "HIZLI ERİŞİM (DOCK)",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = accentColor
-                        )
-                        Text(
-                            text = if (editDockMode) "BİTTİ ✓" else "DÜZENLE",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (editDockMode) Color(0xFF86EFAC) else textMuted,
-                            modifier = Modifier.clickable { editDockMode = !editDockMode }
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        dockApps.forEach { app ->
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .width(60.dp)
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (editDockMode) {
-                                                dockPackages.remove(app.packageName)
-                                                saveDock()
-                                            } else {
-                                                openApp(app.packageName)
-                                            }
-                                        },
-                                        onLongClick = { longPressedApp = app }
-                                    )
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
+            item(key = "dock_card") {
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = cardBg),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (editDockMode) "AŞAĞIDAN EN FAZLA 5 UYGULAMA SEÇ" else "HIZLI ERİŞİM (DOCK)",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accentColor
+                            )
+                            Text(
+                                text = if (editDockMode) "BİTTİ ✓" else "DÜZENLE",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (editDockMode) Color(0xFF86EFAC) else textMuted,
+                                modifier = Modifier.clickable { editDockMode = !editDockMode }
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            dockApps.forEach { app ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
-                                        .size(46.dp)
-                                        .background(bgTop, RoundedCornerShape(14.dp))
-                                        .border(1.dp, if (editDockMode) Color(0xFFFDA4AF) else accentColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                                        .width(60.dp)
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (editDockMode) {
+                                                    dockPackages.remove(app.packageName)
+                                                    saveDock()
+                                                } else {
+                                                    openApp(app.packageName)
+                                                }
+                                            },
+                                            onLongClick = { longPressedApp = app }
+                                        )
                                 ) {
-                                    Image(bitmap = app.icon, contentDescription = app.name, modifier = Modifier.size(30.dp))
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .background(bgTop, RoundedCornerShape(14.dp))
+                                            .border(1.dp, if (editDockMode) Color(0xFFFDA4AF) else accentColor.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                                    ) {
+                                        Image(bitmap = app.icon, contentDescription = app.name, modifier = Modifier.size(30.dp))
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = if (editDockMode) "Çıkar" else app.name,
+                                        fontSize = 10.sp,
+                                        color = if (editDockMode) Color(0xFFFDA4AF) else textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = if (editDockMode) "Çıkar" else app.name,
-                                    fontSize = 10.sp,
-                                    color = if (editDockMode) Color(0xFFFDA4AF) else textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -1039,213 +1104,218 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Uygulama ara, 24*15 veya not: ekle...", color = textMuted, fontSize = 13.sp) },
-            singleLine = true,
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .size(26.dp)
-                            .background(cardBorder, CircleShape)
-                            .clickable { searchQuery = "" }
-                    ) {
-                        Text(
-                            text = "✕",
-                            color = textPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            },
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = accentColor,
-                unfocusedBorderColor = cardBorder,
-                focusedTextColor = textPrimary,
-                unfocusedTextColor = textPrimary
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (mathResult != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = accentColor.copy(alpha = 0.16f)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(text = "HESAP SONUCU: $mathResult", color = accentColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
-            }
-        }
-
-        if (searchQuery.startsWith("not:", ignoreCase = true) && searchQuery.length > 4) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        quickNotes.add(searchQuery.substring(4).trim())
-                        saveNotes()
-                        searchQuery = ""
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
-                    modifier = Modifier.weight(1f)
-                ) { Text("+ Ekrana Sabitle", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-
-                Button(
-                    onClick = {
-                        val txt = searchQuery.substring(4).trim()
-                        searchQuery = ""
-                        sendTextToSelectedNoteApp(context, txt)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = cardBg, contentColor = accentColor),
-                    modifier = Modifier.weight(1f).border(1.dp, accentColor, RoundedCornerShape(20.dp))
-                ) { Text("$shortTargetLabel ↗", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-        }
-
-        if (searchQuery.startsWith("keep:", ignoreCase = true) && searchQuery.length > 5) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = {
-                    val txt = searchQuery.substring(5).trim()
-                    searchQuery = ""
-                    sendTextToSelectedNoteApp(context, txt)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Not Uygulamasına Gönder ↗", fontWeight = FontWeight.Bold) }
-        }
-
-        if (showWidget) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = cardBg),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(text = "WIDGET ALANI", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (activeWidgetId != -1) {
-                                Text(
-                                    text = "KALDIR",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFFDA4AF),
-                                    modifier = Modifier.clickable {
-                                        appWidgetHost.deleteAppWidgetId(activeWidgetId)
-                                        activeWidgetId = -1
-                                        prefs.edit().remove("saved_widget_id").apply()
-                                    }
-                                )
-                            }
+        item(key = "search_bar") {
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Uygulama ara, 24*15 veya not: ekle...", color = textMuted, fontSize = 13.sp) },
+                singleLine = true,
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .size(26.dp)
+                                .background(cardBorder, CircleShape)
+                                .clickable { searchQuery = "" }
+                        ) {
                             Text(
-                                text = "+ WİDGET EKLE",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = accentColor,
-                                modifier = Modifier.clickable {
-                                    val newId = appWidgetHost.allocateAppWidgetId()
-                                    val pickIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
-                                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, newId)
-                                    }
-                                    pickWidgetLauncher.launch(pickIntent)
-                                }
+                                text = "✕",
+                                color = textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val widgetInfo = remember(activeWidgetId) {
-                        if (activeWidgetId != -1) appWidgetManager.getAppWidgetInfo(activeWidgetId) else null
-                    }
-                    if (widgetInfo != null) {
-                        AndroidView(
-                            factory = { ctx ->
-                                appWidgetHost.createView(ctx, activeWidgetId, widgetInfo).apply {
-                                    setAppWidget(activeWidgetId, widgetInfo)
+                },
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accentColor,
+                    unfocusedBorderColor = cardBorder,
+                    focusedTextColor = textPrimary,
+                    unfocusedTextColor = textPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (mathResult != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Card(colors = CardDefaults.cardColors(containerColor = accentColor.copy(alpha = 0.16f)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(text = "HESAP SONUCU: $mathResult", color = accentColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
+                }
+            }
+
+            if (searchQuery.startsWith("not:", ignoreCase = true) && searchQuery.length > 4) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            quickNotes.add(searchQuery.substring(4).trim())
+                            saveNotes()
+                            searchQuery = ""
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("+ Ekrana Sabitle", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+
+                    Button(
+                        onClick = {
+                            val txt = searchQuery.substring(4).trim()
+                            searchQuery = ""
+                            sendTextToSelectedNoteApp(context, txt)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = cardBg, contentColor = accentColor),
+                        modifier = Modifier.weight(1f).border(1.dp, accentColor, RoundedCornerShape(20.dp))
+                    ) { Text("$shortTargetLabel ↗", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            }
+
+            if (searchQuery.startsWith("keep:", ignoreCase = true) && searchQuery.length > 5) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        val txt = searchQuery.substring(5).trim()
+                        searchQuery = ""
+                        sendTextToSelectedNoteApp(context, txt)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Not Uygulamasına Gönder ↗", fontWeight = FontWeight.Bold) }
+            }
+        }
+
+        if (showWidget) {
+            item(key = "widget_card") {
+                Spacer(modifier = Modifier.height(14.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = cardBg),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "WIDGET ALANI", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (activeWidgetId != -1) {
+                                    Text(
+                                        text = "KALDIR",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFFDA4AF),
+                                        modifier = Modifier.clickable {
+                                            appWidgetHost.deleteAppWidgetId(activeWidgetId)
+                                            activeWidgetId = -1
+                                            prefs.edit().remove("saved_widget_id").apply()
+                                        }
+                                    )
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 240.dp)
-                        )
-                    } else {
-                        Text(
-                            text = "Google Takvim, Saat, Hava Durumu veya Spotify widget'ı eklemek için sağ üstteki '+ WİDGET EKLE' yazısına dokun.",
-                            fontSize = 12.sp,
-                            color = textMuted
-                        )
+                                Text(
+                                    text = "+ WİDGET EKLE",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentColor,
+                                    modifier = Modifier.clickable {
+                                        val newId = appWidgetHost.allocateAppWidgetId()
+                                        val pickIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
+                                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, newId)
+                                        }
+                                        pickWidgetLauncher.launch(pickIntent)
+                                    }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val widgetInfo = remember(activeWidgetId) {
+                            if (activeWidgetId != -1) appWidgetManager.getAppWidgetInfo(activeWidgetId) else null
+                        }
+                        if (widgetInfo != null) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    appWidgetHost.createView(ctx, activeWidgetId, widgetInfo).apply {
+                                        setAppWidget(activeWidgetId, widgetInfo)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 240.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "Google Takvim, Saat, Hava Durumu veya Spotify widget'ı eklemek için sağ üstteki '+ WİDGET EKLE' yazısına dokun.",
+                                fontSize = 12.sp,
+                                color = textMuted
+                            )
+                        }
                     }
                 }
             }
         }
 
         if (showNotes) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = cardBg),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(text = "HIZLI NOTLAR", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "VARSAYILAN: ${shortTargetLabel.uppercase()}",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = textMuted,
-                                modifier = Modifier.clickable { showQuickNoteAppDialog = true }
-                            )
-                            Text(
-                                text = "AÇ ↗",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = accentColor,
-                                modifier = Modifier.clickable { openSelectedNoteApp(context) }
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (quickNotes.isEmpty()) {
-                        Text(text = "Not yok. Yukarıya 'not: ...' yazarak ekle.", fontSize = 12.sp, color = textMuted)
-                    } else {
-                        quickNotes.toList().forEach { note ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+            item(key = "notes_card") {
+                Spacer(modifier = Modifier.height(14.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = cardBg),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "HIZLI NOTLAR", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "▪ $note",
-                                    color = textPrimary,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.weight(1f).clickable {
-                                        noteToDelete = note
-                                    }
+                                    text = "VARSAYILAN: ${shortTargetLabel.uppercase()}",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textMuted,
+                                    modifier = Modifier.clickable { showQuickNoteAppDialog = true }
                                 )
                                 Text(
-                                    text = "$shortTargetLabel ↗",
+                                    text = "AÇ ↗",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = accentColor,
-                                    modifier = Modifier
-                                        .background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
-                                        .clickable { sendTextToSelectedNoteApp(context, note) }
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    modifier = Modifier.clickable { openSelectedNoteApp(context) }
                                 )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (quickNotes.isEmpty()) {
+                            Text(text = "Not yok. Yukarıya 'not: ...' yazarak ekle.", fontSize = 12.sp, color = textMuted)
+                        } else {
+                            quickNotes.toList().forEach { note ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "▪ $note",
+                                        color = textPrimary,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f).clickable {
+                                            noteToDelete = note
+                                        }
+                                    )
+                                    Text(
+                                        text = "$shortTargetLabel ↗",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentColor,
+                                        modifier = Modifier
+                                            .background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                                            .clickable { sendTextToSelectedNoteApp(context, note) }
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1253,27 +1323,32 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (editDockMode) "FAVORİLERE EKLEMEK İÇİN UYGULAMAYA DOKUN" else "UYGULAMA BULUTU",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = accentColor
-            )
-            Text(
-                text = "Seçenekler: Basılı tut",
-                fontSize = 10.sp,
-                color = textMuted
-            )
+        item(key = "app_cloud_header") {
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (editDockMode) "FAVORİLERE EKLEMEK İÇİN UYGULAMAYA DOKUN" else "UYGULAMA BULUTU",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+                Text(
+                    text = "Seçenekler: Basılı tut",
+                    fontSize = 10.sp,
+                    color = textMuted
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
         }
-        Spacer(modifier = Modifier.height(8.dp))
 
-        filteredApps.chunked(gridCols).forEach { rowApps ->
+        items(
+            items = appRows,
+            key = { row -> row.joinToString("_") { it.packageName } }
+        ) { rowApps ->
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowApps.forEach { app ->
                     val inDock = dockPackages.contains(app.packageName)
