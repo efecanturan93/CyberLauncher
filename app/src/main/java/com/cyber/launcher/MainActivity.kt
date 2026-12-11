@@ -440,7 +440,11 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                                             dockPackages.remove(app.packageName)
                                             saveDock()
                                         } else {
-                                            context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { context.startActivity(it) }
+                                            if (app.packageName == context.packageName) {
+                                        context.startActivity(Intent(context, DesignerActivity::class.java))
+                                    } else {
+                                        context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { context.startActivity(it) }
+                                    }
                                         }
                                     }
                             ) {
@@ -625,7 +629,11 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                                     }
                                     saveDock()
                                 } else {
-                                    context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { context.startActivity(it) }
+                                    if (app.packageName == context.packageName) {
+                                        context.startActivity(Intent(context, DesignerActivity::class.java))
+                                    } else {
+                                        context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { context.startActivity(it) }
+                                    }
                                 }
                             }
                     ) {
