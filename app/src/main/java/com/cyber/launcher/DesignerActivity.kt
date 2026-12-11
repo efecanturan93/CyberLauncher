@@ -1,11 +1,16 @@
 package com.cyber.launcher
 
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +30,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+
+fun isDefaultLauncher(context: Context): Boolean {
+    val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
+    val resolveInfo = context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+    return resolveInfo?.activityInfo?.packageName == context.packageName
+}
 
 class DesignerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +61,55 @@ class DesignerActivity : ComponentActivity() {
 fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE) }
+
+    var isDefault by remember { mutableStateOf(isDefaultLauncher(context)) }
+
+    fun openHomeSettings() {
+        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+    }
+
+    val roleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        isDefault = isDefaultLauncher(context)
+    }
+
+    // Sistem diyaloğunu ilk seferde göster; daha önce sorulduysa doğrudan ayarlara git
+    fun requestDefaultLauncher() {
+        val askedBefore = prefs.getBoolean("default_prompt_asked", false)
+        prefs.edit().putBoolean("default_prompt_asked", true).apply()
+
+        if (!askedBefore && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            if (roleManager != null &&
+                roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            ) {
+                roleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                return
+            }
+        }
+        openHomeSettings()
+    }
+
+    // Sadece gerçekten ilk açılışta otomatik sor (ekran döndürme / yeniden açılışta tekrarlamaz)
+    LaunchedEffect(Unit) {
+        if (!isDefault && !prefs.getBoolean("default_prompt_asked", false)) {
+            requestDefaultLauncher()
+        }
+    }
+
+    // Ayarlar ekranından dönünce durumu yeniden kontrol et
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isDefault = isDefaultLauncher(context)
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
 
     var selectedTheme by remember { mutableStateOf(prefs.getString("theme_id", "SKY") ?: "SKY") }
     var swipeDownAction by remember { mutableStateOf(prefs.getString("gesture_down", "NOTIF") ?: "NOTIF") }
@@ -98,6 +161,30 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("Ana Ekrana Dön", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (!isDefault) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = previewAccent.copy(alpha = 0.16f)),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, previewAccent, RoundedCornerShape(14.dp))
+                    .clickable { requestDefaultLauncher() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "Varsayılan Ana Ekran Olarak Ayarla", color = previewAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "Home tuşuna bastığında CyberLauncher açılsın.", color = Color(0xFFF1F5F9), fontSize = 11.sp)
+                    }
+                    Text(text = "AYARLA >", color = previewAccent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
             }
         }
 
@@ -242,7 +329,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
         Spacer(modifier = Modifier.height(14.dp))
 
         Button(
-            onClick = { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) },
+            onClick = { openHomeSettings() },
             colors = ButtonDefaults.buttonColors(containerColor = cardBg, contentColor = previewAccent),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, previewAccent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
