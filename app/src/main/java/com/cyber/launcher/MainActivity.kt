@@ -55,6 +55,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -310,6 +312,8 @@ suspend fun fetchWeatherInfo(context: Context): WeatherState = withContext(Dispa
 fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetHost) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val prefs = remember { context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE) }
 
     var themeId by remember { mutableStateOf(prefs.getString("theme_id", "SKY") ?: "SKY") }
@@ -397,6 +401,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
                 // Yalnizca hafif tercihleri oku; uygulama listesini veya ikonu yeniden yukleme!
                 themeId = prefs.getString("theme_id", "SKY") ?: "SKY"
                 noteAppPkg = prefs.getString("note_app_pkg", "ASK") ?: "ASK"
@@ -1126,7 +1132,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                                 .padding(end = 6.dp)
                                 .size(26.dp)
                                 .background(cardBorder, CircleShape)
-                                .clickable { searchQuery = "" }
+                                .clickable { searchQuery = ""; focusManager.clearFocus(force = true); keyboardController?.hide() }
                         ) {
                             Text(
                                 text = "✕",
