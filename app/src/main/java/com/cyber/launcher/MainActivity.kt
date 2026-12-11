@@ -1109,8 +1109,15 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Uygulama ara, 24*15 veya not: ekle...", color = textMuted, fontSize = 13.sp) },
-                singleLine = true,
+                placeholder = {
+                    Column {
+                        Text("Uygulama ara veya hesapla (Örn: 24*15)", color = textMuted, fontSize = 12.sp)
+                        Text("Not eklemek için: not: mesajın...", color = accentColor.copy(alpha = 0.85f), fontSize = 11.sp)
+                    }
+                },
+                singleLine = false,
+                minLines = 2,
+                maxLines = 2,
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         Box(
