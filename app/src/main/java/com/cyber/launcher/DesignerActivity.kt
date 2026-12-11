@@ -1,0 +1,298 @@
+package com.cyber.launcher
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+class DesignerActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                DesignerStudioScreen(onApplyAndGoHome = {
+                    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_HOME)
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    startActivity(homeIntent)
+                    finish()
+                })
+            }
+        }
+    }
+}
+
+@Composable
+fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE) }
+
+    var selectedTheme by remember { mutableStateOf(prefs.getString("theme_id", "SKY") ?: "SKY") }
+    var swipeDownAction by remember { mutableStateOf(prefs.getString("gesture_down", "NOTIF") ?: "NOTIF") }
+    var swipeRightAction by remember { mutableStateOf(prefs.getString("gesture_right", "CAMERA") ?: "CAMERA") }
+    var swipeLeftAction by remember { mutableStateOf(prefs.getString("gesture_left", "NONE") ?: "NONE") }
+    var doubleTapAction by remember { mutableStateOf(prefs.getString("gesture_double", "BOOST") ?: "BOOST") }
+
+    var showDock by remember { mutableStateOf(prefs.getBoolean("mod_dock", true)) }
+    var showWidget by remember { mutableStateOf(prefs.getBoolean("mod_widget", true)) }
+    var showNotes by remember { mutableStateOf(prefs.getBoolean("mod_notes", true)) }
+    var gridColumns by remember { mutableIntStateOf(prefs.getInt("grid_cols", 2)) }
+
+    fun savePref(block: android.content.SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(block).apply()
+    }
+
+    val previewAccent = when (selectedTheme) {
+        "MINT" -> Color(0xFF86EFAC)
+        "LAVENDER" -> Color(0xFFD8B4FE)
+        "PEACH" -> Color(0xFFFDBA74)
+        else -> Color(0xFF93C5FD) // Pastel Gökyüzü
+    }
+
+    val bgTop = Color(0xFF0F141F)
+    val bgBottom = Color(0xFF161D2C)
+    val cardBg = Color(0xFF1C2536)
+    val cardBorder = Color(0xFF2B374F)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(text = "CYBERLAUNCHER", fontSize = 11.sp, color = previewAccent, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Text(text = "Tasarımcı & Kontrol Merkezi", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F5F9))
+            }
+            Button(
+                onClick = onApplyAndGoHome,
+                colors = ButtonDefaults.buttonColors(containerColor = previewAccent, contentColor = Color(0xFF0F172A)),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Ana Ekrana Dön", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(text = "1. PASTEL TEMA & RENK PALETİ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val themes = listOf(
+                    Triple("SKY", "Pastel Gökyüzü (Buz Mavisi)", Color(0xFF93C5FD)),
+                    Triple("MINT", "Pastel Nane & Adaçayı", Color(0xFF86EFAC)),
+                    Triple("LAVENDER", "Pastel Lavanta (Yumuşak Mor)", Color(0xFFD8B4FE)),
+                    Triple("PEACH", "Pastel Şeftali & Kum", Color(0xFFFDBA74))
+                )
+
+                themes.forEach { (id, label, color) ->
+                    val isSelected = selectedTheme == id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .background(if (isSelected) color.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(10.dp))
+                            .border(1.dp, if (isSelected) color else cardBorder, RoundedCornerShape(10.dp))
+                            .clickable {
+                                selectedTheme = id
+                                savePref { putString("theme_id", id) }
+                            }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(modifier = Modifier.size(14.dp).background(color, CircleShape))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(text = label, color = Color(0xFFF1F5F9), fontSize = 13.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                        }
+                        if (isSelected) Text(text = "AKTİF ✓", color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(text = "2. PARMAK HAREKETLERİ (JESTLER)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                GestureSelectorRow(
+                    title = "Aşağı Kaydır (En Üstte)",
+                    options = listOf("NOTIF" to "Bildirim Paneli", "NONE" to "Kapalı"),
+                    selected = swipeDownAction,
+                    accent = previewAccent,
+                    onSelect = { swipeDownAction = it; savePref { putString("gesture_down", it) } }
+                )
+                HorizontalDivider(color = cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+
+                GestureSelectorRow(
+                    title = "Sağa Kaydır",
+                    options = listOf("CAMERA" to "Kamera", "BOOST" to "RAM Boost", "NONE" to "Kapalı"),
+                    selected = swipeRightAction,
+                    accent = previewAccent,
+                    onSelect = { swipeRightAction = it; savePref { putString("gesture_right", it) } }
+                )
+                HorizontalDivider(color = cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+
+                GestureSelectorRow(
+                    title = "Sola Kaydır",
+                    options = listOf("CAMERA" to "Kamera", "BOOST" to "RAM Boost", "NONE" to "Kapalı"),
+                    selected = swipeLeftAction,
+                    accent = previewAccent,
+                    onSelect = { swipeLeftAction = it; savePref { putString("gesture_left", it) } }
+                )
+                HorizontalDivider(color = cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+
+                GestureSelectorRow(
+                    title = "Çift Dokunma (Saat Kartı)",
+                    options = listOf("BOOST" to "RAM Boost", "NOTIF" to "Bildirim Paneli", "NONE" to "Kapalı"),
+                    selected = doubleTapAction,
+                    accent = previewAccent,
+                    onSelect = { doubleTapAction = it; savePref { putString("gesture_double", it) } }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(text = "3. ANA EKRAN MODÜLLERİ & DÜZEN", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                ModuleSwitchRow("Hızlı Erişim Çubuğu (Dock)", showDock, previewAccent) {
+                    showDock = it; savePref { putBoolean("mod_dock", it) }
+                }
+                ModuleSwitchRow("Android Widget Alanı", showWidget, previewAccent) {
+                    showWidget = it; savePref { putBoolean("mod_widget", it) }
+                }
+                ModuleSwitchRow("Hızlı Notlar Kartı", showNotes, previewAccent) {
+                    showNotes = it; savePref { putBoolean("mod_notes", it) }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = "Uygulama Listesi Sütun Sayısı", color = Color(0xFFF1F5F9), fontSize = 13.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(2, 3).forEach { cols ->
+                            Box(
+                                modifier = Modifier
+                                    .background(if (gridColumns == cols) previewAccent else Color.Transparent, RoundedCornerShape(8.dp))
+                                    .border(1.dp, previewAccent, RoundedCornerShape(8.dp))
+                                    .clickable { gridColumns = cols; savePref { putInt("grid_cols", cols) } }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(text = "$cols Sütun", color = if (gridColumns == cols) Color(0xFF0F172A) else Color(0xFFF1F5F9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Button(
+            onClick = { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) },
+            colors = ButtonDefaults.buttonColors(containerColor = cardBg, contentColor = previewAccent),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().border(1.dp, previewAccent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+        ) {
+            Text("Sistem Varsayılan Ana Ekran Ayarını Aç", fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 6.dp))
+        }
+    }
+}
+
+@Composable
+fun GestureSelectorRow(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    accent: Color,
+    onSelect: (String) -> Unit
+) {
+    Column {
+        Text(text = title, color = Color(0xFFF1F5F9), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (key, label) ->
+                val isSel = selected == key
+                Box(
+                    modifier = Modifier
+                        .background(if (isSel) accent.copy(alpha = 0.2f) else Color.Transparent, RoundedCornerShape(8.dp))
+                        .border(1.dp, if (isSel) accent else Color(0xFF475569), RoundedCornerShape(8.dp))
+                        .clickable { onSelect(key) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(text = label, color = if (isSel) accent else Color(0xFF94A3B8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ModuleSwitchRow(title: String, checked: Boolean, accent: Color, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = title, color = Color(0xFFF1F5F9), fontSize = 13.sp)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF0F172A), checkedTrackColor = accent)
+        )
+    }
+}
