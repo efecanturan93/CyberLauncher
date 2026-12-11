@@ -30,9 +30,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
 
 fun isDefaultLauncher(context: Context): Boolean {
     val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
@@ -63,10 +60,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
     val prefs = remember { context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE) }
 
     var isDefault by remember { mutableStateOf(isDefaultLauncher(context)) }
-
-    fun openHomeSettings() {
-        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-    }
+    var promptShownThisSession by remember { mutableStateOf(false) }
 
     val roleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -74,44 +68,28 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
         isDefault = isDefaultLauncher(context)
     }
 
-    // Sistem diyaloğunu ilk seferde göster; daha önce sorulduysa doğrudan ayarlara git
     fun requestDefaultLauncher() {
-        val askedBefore = prefs.getBoolean("default_prompt_asked", false)
-        prefs.edit().putBoolean("default_prompt_asked", true).apply()
-
-        if (!askedBefore && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = context.getSystemService(RoleManager::class.java)
-            if (roleManager != null &&
-                roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
-                !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
-            ) {
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME) && !roleManager.isRoleHeld(RoleManager.ROLE_HOME)) {
                 roleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
                 return
             }
         }
-        openHomeSettings()
+        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
     }
 
-    // Sadece gerçekten ilk açılışta otomatik sor (ekran döndürme / yeniden açılışta tekrarlamaz)
     LaunchedEffect(Unit) {
-        if (!isDefault && !prefs.getBoolean("default_prompt_asked", false)) {
+        if (!isDefault && !promptShownThisSession) {
+            promptShownThisSession = true
             requestDefaultLauncher()
         }
     }
 
-    // Ayarlar ekranından dönünce durumu yeniden kontrol et
-    val lifecycleOwner = context as? LifecycleOwner
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                isDefault = isDefaultLauncher(context)
-            }
-        }
-        lifecycleOwner?.lifecycle?.addObserver(observer)
-        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
-    }
-
     var selectedTheme by remember { mutableStateOf(prefs.getString("theme_id", "SKY") ?: "SKY") }
+    var weatherMode by remember { mutableStateOf(prefs.getString("weather_mode", "AUTO") ?: "AUTO") }
+    var customCity by remember { mutableStateOf(prefs.getString("weather_city", "İzmir") ?: "İzmir") }
+
     var swipeDownAction by remember { mutableStateOf(prefs.getString("gesture_down", "NOTIF") ?: "NOTIF") }
     var swipeRightAction by remember { mutableStateOf(prefs.getString("gesture_right", "CAMERA") ?: "CAMERA") }
     var swipeLeftAction by remember { mutableStateOf(prefs.getString("gesture_left", "NONE") ?: "NONE") }
@@ -190,6 +168,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        // 1. PASTEL TEMA & RENK PALETİ
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
@@ -235,13 +214,86 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        // 2. HAVA DURUMU & ŞEHİR SEÇİMİ
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "2. PARMAK HAREKETLERİ (JESTLER)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Text(text = "2. HAVA DURUMU KONUMU", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("AUTO" to "Otomatik (GPS)", "MANUAL" to "Sabit Şehir Seç").forEach { (key, label) ->
+                        val isSel = weatherMode == key
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (isSel) previewAccent.copy(alpha = 0.2f) else Color.Transparent, RoundedCornerShape(10.dp))
+                                .border(1.dp, if (isSel) previewAccent else Color(0xFF475569), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    weatherMode = key
+                                    savePref { putString("weather_mode", key) }
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = label, color = if (isSel) previewAccent else Color(0xFF94A3B8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (weatherMode == "MANUAL") {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = customCity,
+                        onValueChange = {
+                            customCity = it
+                            savePref { putString("weather_city", it.trim()) }
+                        },
+                        label = { Text("Şehir Adı (Örn: İstanbul, Ankara, İzmir)", fontSize = 11.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = previewAccent,
+                            unfocusedBorderColor = Color(0xFF475569),
+                            focusedTextColor = Color(0xFFF1F5F9),
+                            unfocusedTextColor = Color(0xFFF1F5F9)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("İstanbul", "Ankara", "İzmir", "Antalya").forEach { city ->
+                            Box(
+                                modifier = Modifier
+                                    .background(if (customCity.equals(city, true)) previewAccent.copy(alpha = 0.2f) else Color.Transparent, RoundedCornerShape(8.dp))
+                                    .border(1.dp, if (customCity.equals(city, true)) previewAccent else Color(0xFF475569), RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        customCity = city
+                                        savePref { putString("weather_city", city) }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Text(text = city, color = Color(0xFFF1F5F9), fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 3. PARMAK HAREKETLERİ (JESTLER)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(text = "3. PARMAK HAREKETLERİ (JESTLER)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
                 Spacer(modifier = Modifier.height(10.dp))
 
                 GestureSelectorRow(
@@ -283,13 +335,14 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        // 4. ANA EKRAN MODÜLLERİ & DÜZEN
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "3. ANA EKRAN MODÜLLERİ & DÜZEN", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Text(text = "4. ANA EKRAN MODÜLLERİ & DÜZEN", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
                 Spacer(modifier = Modifier.height(8.dp))
 
                 ModuleSwitchRow("Hızlı Erişim Çubuğu (Dock)", showDock, previewAccent) {
@@ -329,7 +382,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
         Spacer(modifier = Modifier.height(14.dp))
 
         Button(
-            onClick = { openHomeSettings() },
+            onClick = { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) },
             colors = ButtonDefaults.buttonColors(containerColor = cardBg, contentColor = previewAccent),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, previewAccent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))

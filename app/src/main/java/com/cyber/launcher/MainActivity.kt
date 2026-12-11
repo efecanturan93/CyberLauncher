@@ -1,5 +1,6 @@
 package com.cyber.launcher
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
@@ -7,9 +8,12 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.os.BatteryManager
 import android.os.Bundle
 import android.provider.MediaStore
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -19,11 +23,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -39,7 +40,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
@@ -48,14 +51,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URL
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.abs
 
 data class AppInfo(val name: String, val packageName: String, val icon: ImageBitmap)
+
+data class WeatherState(
+    val cityLabel: String = "",
+    val tempText: String = "--°C",
+    val condition: String = "Yükleniyor...",
+    val rainInfo: String = "Yağmur: --%"
+)
 
 class MainActivity : ComponentActivity() {
     lateinit var appWidgetManager: AppWidgetManager
@@ -108,6 +125,122 @@ fun getFreeRamMb(context: Context): Long {
     return mi.availMem / (1024 * 1024)
 }
 
+fun sendTextToGoogleKeep(context: Context, noteText: String) {
+    val keepPkg = "com.google.android.keep"
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "CyberLauncher Notu")
+        putExtra(Intent.EXTRA_TEXT, noteText)
+        setPackage(keepPkg)
+    }
+    try {
+        context.startActivity(sendIntent)
+    } catch (_: Exception) {
+        val fallback = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, noteText)
+        }
+        try {
+            context.startActivity(Intent.createChooser(fallback, "Notu Gönder"))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Google Keep bulunamadı", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+fun openGoogleKeepApp(context: Context) {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage("com.google.android.keep")
+    if (launchIntent != null) {
+        context.startActivity(launchIntent)
+    } else {
+        Toast.makeText(context, "Google Keep yüklü değil", Toast.LENGTH_SHORT).show()
+    }
+}
+
+fun weatherCodeToTurkish(code: Int): String {
+    return when (code) {
+        0 -> "Açık"
+        1, 2 -> "Az Bulutlu"
+        3 -> "Çok Bulutlu"
+        45, 48 -> "Sisli"
+        51, 53, 55, 56, 57 -> "Çiseleme"
+        61, 63, 65, 66, 67 -> "Yağmurlu"
+        71, 73, 75, 77 -> "Kar Yağışlı"
+        80, 81, 82 -> "Sağanak Yağış"
+        95, 96, 99 -> "Fırtına"
+        else -> "Parçalı Bulutlu"
+    }
+}
+
+@SuppressLint("MissingPermission")
+suspend fun fetchWeatherInfo(context: Context): WeatherState = withContext(Dispatchers.IO) {
+    val prefs = context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE)
+    val weatherMode = prefs.getString("weather_mode", "AUTO") ?: "AUTO"
+    val savedCity = prefs.getString("weather_city", "İzmir") ?: "İzmir"
+
+    var lat = 38.4237
+    var lon = 27.1428
+    var resolvedCity = savedCity
+
+    var usedGps = false
+    if (weatherMode == "AUTO") {
+        try {
+            val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (hasPerm) {
+                val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                val loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                    ?: lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                if (loc != null) {
+                    lat = loc.latitude
+                    lon = loc.longitude
+                    resolvedCity = "Konum"
+                    usedGps = true
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    if (!usedGps && savedCity.isNotBlank()) {
+        try {
+            val encoded = URLEncoder.encode(savedCity, "UTF-8")
+            val geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=tr&format=json"
+            val geoJson = JSONObject(URL(geoUrl).readText())
+            val results = geoJson.optJSONArray("results")
+            if (results != null && results.length() > 0) {
+                val first = results.getJSONObject(0)
+                lat = first.getDouble("latitude")
+                lon = first.getDouble("longitude")
+                resolvedCity = first.optString("name", savedCity)
+            }
+        } catch (_: Exception) {}
+    }
+
+    return@withContext try {
+        val apiUrl = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,precipitation,weather_code&hourly=precipitation_probability&forecast_days=1&timezone=auto"
+        val jsonStr = URL(apiUrl).readText()
+        val root = JSONObject(jsonStr)
+        val current = root.getJSONObject("current")
+        val temp = current.getDouble("temperature_2m").toInt()
+        val code = current.getInt("weather_code")
+        val precipMm = current.optDouble("precipitation", 0.0)
+
+        val hourly = root.getJSONObject("hourly")
+        val probs = hourly.getJSONArray("precipitation_probability")
+        val hourIdx = Calendar.getInstance().get(Calendar.HOUR_OF_DAY).coerceIn(0, probs.length() - 1)
+        val rainProb = probs.optInt(hourIdx, 0)
+
+        val rainLabel = if (precipMm > 0.0) "Yağış: %$rainProb (${precipMm}mm)" else "Yağmur: %$rainProb"
+        WeatherState(
+            cityLabel = resolvedCity,
+            tempText = "${temp}°C",
+            condition = weatherCodeToTurkish(code),
+            rainInfo = rainLabel
+        )
+    } catch (_: Exception) {
+        WeatherState(cityLabel = resolvedCity, tempText = "--°C", condition = "Çevrimdışı", rainInfo = "Yağmur: --%")
+    }
+}
+
 @Composable
 fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetHost) {
     val context = LocalContext.current
@@ -124,6 +257,24 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var showNotes by remember { mutableStateOf(prefs.getBoolean("mod_notes", true)) }
     var gridCols by remember { mutableIntStateOf(prefs.getInt("grid_cols", 2)) }
 
+    var weather by remember { mutableStateOf(WeatherState()) }
+    var weatherRefreshTrigger by remember { mutableIntStateOf(0) }
+    var showCityDialog by remember { mutableStateOf(false) }
+    var cityInput by remember { mutableStateOf(prefs.getString("weather_city", "İzmir") ?: "İzmir") }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            showCityDialog = true
+        }
+        weatherRefreshTrigger++
+    }
+
+    LaunchedEffect(weatherRefreshTrigger) {
+        weather = fetchWeatherInfo(context)
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -136,6 +287,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 showWidget = prefs.getBoolean("mod_widget", true)
                 showNotes = prefs.getBoolean("mod_notes", true)
                 gridCols = prefs.getInt("grid_cols", 2)
+                cityInput = prefs.getString("weather_city", "İzmir") ?: "İzmir"
+                weatherRefreshTrigger++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -143,8 +296,29 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     }
 
     var searchQuery by remember { mutableStateOf("") }
-    var activeMode by remember { mutableStateOf("ODAK") }
-    val quickNotes = remember { mutableStateListOf("Günlük planını kontrol et", "CyberLauncher hazır") }
+    var noteToDelete by remember { mutableStateOf<String?>(null) }
+
+    val quickNotes = remember {
+        mutableStateListOf<String>().apply {
+            val savedJson = prefs.getString("saved_notes_json", null)
+            if (savedJson != null) {
+                try {
+                    val arr = JSONArray(savedJson)
+                    for (i in 0 until arr.length()) add(arr.getString(i))
+                } catch (_: Exception) {}
+            } else {
+                add("Günlük planını kontrol et")
+                add("CyberLauncher hazır")
+            }
+        }
+    }
+
+    fun saveNotes() {
+        val arr = JSONArray()
+        quickNotes.forEach { arr.put(it) }
+        prefs.edit().putString("saved_notes_json", arr.toString()).apply()
+    }
+
     var freeRamPc by remember { mutableIntStateOf(getFreeRamPercent(context)) }
     var boostStatus by remember { mutableStateOf("RAM TEMİZLE") }
 
@@ -195,11 +369,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         "MINT" -> Color(0xFF86EFAC)
         "LAVENDER" -> Color(0xFFD8B4FE)
         "PEACH" -> Color(0xFFFDBA74)
-        else -> when (activeMode) {
-            "GÜNDÜZ" -> Color(0xFF7DD3FC)
-            "GECE" -> Color(0xFFA5B4FC)
-            else -> Color(0xFF93C5FD) // Pastel Gökyüzü
-        }
+        else -> Color(0xFF93C5FD)
     }
 
     val bgTop = Color(0xFF0F141F)
@@ -208,6 +378,95 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val cardBorder = Color(0xFF2B374F)
     val textPrimary = Color(0xFFF1F5F9)
     val textMuted = Color(0xFF94A3B8)
+
+    // Şehir Seçim Penceresi (Konum izni yoksa veya manuel seçim istenirse)
+    if (showCityDialog) {
+        AlertDialog(
+            onDismissRequest = { showCityDialog = false },
+            containerColor = cardBg,
+            titleContentColor = textPrimary,
+            title = { Text("Hava Durumu Şehri Seç", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column {
+                    Text("Konum izni olmadan hava durumunu görmek için şehir adını yazın:", fontSize = 12.sp, color = textMuted)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = cityInput,
+                        onValueChange = { cityInput = it },
+                        singleLine = true,
+                        placeholder = { Text("Örn: İstanbul, Ankara, İzmir") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = accentColor,
+                            unfocusedBorderColor = cardBorder,
+                            focusedTextColor = textPrimary,
+                            unfocusedTextColor = textPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("İstanbul", "Ankara", "İzmir").forEach { quickCity ->
+                            TextButton(onClick = { cityInput = quickCity }) {
+                                Text(quickCity, color = accentColor, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (cityInput.isNotBlank()) {
+                            prefs.edit()
+                                .putString("weather_mode", "MANUAL")
+                                .putString("weather_city", cityInput.trim())
+                                .apply()
+                            weatherRefreshTrigger++
+                        }
+                        showCityDialog = false
+                    }
+                ) {
+                    Text("Kaydet", color = accentColor, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCityDialog = false }) {
+                    Text("İptal", color = textMuted)
+                }
+            }
+        )
+    }
+
+    if (noteToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { noteToDelete = null },
+            containerColor = cardBg,
+            titleContentColor = textPrimary,
+            textContentColor = textMuted,
+            title = { Text("Notu Sil", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Text(""${noteToDelete}" notu silinsin mi?", fontSize = 13.sp, color = textPrimary)
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        noteToDelete?.let {
+                            quickNotes.remove(it)
+                            saveNotes()
+                        }
+                        noteToDelete = null
+                    }
+                ) {
+                    Text("Sil", color = Color(0xFFFDA4AF), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { noteToDelete = null }) {
+                    Text("Vazgeç", color = accentColor, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 
     val batteryLevel = remember {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
@@ -254,6 +513,14 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         }
     }
 
+    fun openApp(packageName: String) {
+        if (packageName == context.packageName) {
+            context.startActivity(Intent(context, DesignerActivity::class.java))
+        } else {
+            context.packageManager.getLaunchIntentForPackage(packageName)?.let { context.startActivity(it) }
+        }
+    }
+
     val savedDockStr = prefs.getString("dock_pkgs", "") ?: ""
     val dockPackages = remember {
         mutableStateListOf<String>().apply {
@@ -276,7 +543,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
     val mathResult = remember(searchQuery) {
         val clean = searchQuery.replace(" ", "")
-        val match = Regex("^(\\d+)([+\\-*/])(\\d+)$").find(clean)
+        val match = Regex("^(\d+)([+\-*/])(\d+)$").find(clean)
         if (match != null) {
             val (a, op, b) = match.destructured
             val x = a.toDouble()
@@ -292,7 +559,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     }
 
     val filteredApps = remember(searchQuery, installedApps) {
-        if (searchQuery.isBlank() || searchQuery.startsWith("not:", true)) installedApps
+        if (searchQuery.isBlank() || searchQuery.startsWith("not:", true) || searchQuery.startsWith("keep:", true)) installedApps
         else installedApps.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
 
@@ -307,9 +574,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Reverse),
         label = "scale"
     )
-
-    var dragX by remember { mutableFloatStateOf(0f) }
-    var dragY by remember { mutableFloatStateOf(0f) }
 
     Column(
         modifier = Modifier
@@ -342,27 +606,54 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
-        // Üst Mod Seçici ve Uygulama Sayacı
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("GÜNDÜZ", "ODAK", "GECE").forEach { mode ->
-                    val selected = activeMode == mode
-                    Box(
-                        modifier = Modifier
-                            .background(if (selected) accentColor.copy(alpha = 0.18f) else cardBg, RoundedCornerShape(20.dp))
-                            .border(1.dp, if (selected) accentColor.copy(alpha = 0.7f) else cardBorder, RoundedCornerShape(20.dp))
-                            .clickable { activeMode = mode }
-                            .padding(horizontal = 11.dp, vertical = 6.dp)
-                    ) {
-                        Text(text = mode, color = if (selected) accentColor else textMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        // Üst Hava Durumu, Tarih ve Yağmur Durumu Şeridi
+        Card(
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+                .clickable {
+                    val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    val mode = prefs.getString("weather_mode", "AUTO") ?: "AUTO"
+                    if (mode == "AUTO" && !hasPerm) {
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    } else {
+                        showCityDialog = true
                     }
                 }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (weather.cityLabel.isNotBlank()) "$currentDate • ${weather.cityLabel.uppercase()}" else currentDate,
+                        color = accentColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${weather.tempText} • ${weather.condition} • ${weather.rainInfo}",
+                        color = textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "${installedApps.size} UYG.",
+                    color = textMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
             }
-            Text(text = "${installedApps.size} UYGULAMA", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -384,8 +675,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = currentDate, fontSize = 11.sp, color = accentColor, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    Text(text = currentTime, fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, color = textPrimary)
+                    Text(text = currentTime, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, color = textPrimary)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(text = "PİL %$batteryLevel • BOŞ RAM %$freeRamPc", fontSize = 12.sp, color = accentColor, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     Text(text = boostStatus, fontSize = 10.sp, color = textMuted, fontFamily = FontFamily.Monospace)
@@ -450,11 +740,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                                             dockPackages.remove(app.packageName)
                                             saveDock()
                                         } else {
-                                            if (app.packageName == context.packageName) {
-                                        context.startActivity(Intent(context, DesignerActivity::class.java))
-                                    } else {
-                                        context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { context.startActivity(it) }
-                                    }
+                                            openApp(app.packageName)
                                         }
                                     }
                             ) {
@@ -487,7 +773,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Uygulama ara, 24*15 veya not: ekle...", color = textMuted, fontSize = 13.sp) },
+            placeholder = { Text("Uygulama ara, not: ekle veya keep: gönder...", color = textMuted, fontSize = 13.sp) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -508,14 +794,40 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
         if (searchQuery.startsWith("not:", ignoreCase = true) && searchQuery.length > 4) {
             Spacer(modifier = Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        quickNotes.add(searchQuery.substring(4).trim())
+                        saveNotes()
+                        searchQuery = ""
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
+                    modifier = Modifier.weight(1f)
+                ) { Text("+ Ekrana Sabitle", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+
+                Button(
+                    onClick = {
+                        val txt = searchQuery.substring(4).trim()
+                        searchQuery = ""
+                        sendTextToGoogleKeep(context, txt)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = cardBg, contentColor = accentColor),
+                    modifier = Modifier.weight(1f).border(1.dp, accentColor, RoundedCornerShape(20.dp))
+                ) { Text("Keep'e Aktar ↗", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+            }
+        }
+
+        if (searchQuery.startsWith("keep:", ignoreCase = true) && searchQuery.length > 5) {
+            Spacer(modifier = Modifier.height(8.dp))
             Button(
                 onClick = {
-                    quickNotes.add(searchQuery.substring(4).trim())
+                    val txt = searchQuery.substring(5).trim()
                     searchQuery = ""
+                    sendTextToGoogleKeep(context, txt)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("+ Ana Ekrana Not Olarak Sabitle", fontWeight = FontWeight.Bold) }
+            ) { Text("Google Keep'e Kaydet ↗", fontWeight = FontWeight.Bold) }
         }
 
         if (showWidget) {
@@ -593,18 +905,49 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(text = "NOTLAR (Silmek için dokun)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = "HIZLI NOTLAR", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                        Text(
+                            text = "KEEP AÇ ↗",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor,
+                            modifier = Modifier.clickable { openGoogleKeepApp(context) }
+                        )
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     if (quickNotes.isEmpty()) {
-                        Text(text = "Not yok. Yukarıya 'not: ...' yazarak ekle.", fontSize = 12.sp, color = textMuted)
+                        Text(text = "Not yok. Yukarıya 'not: ...' veya 'keep: ...' yaz.", fontSize = 12.sp, color = textMuted)
                     } else {
                         quickNotes.toList().forEach { note ->
-                            Text(
-                                text = "▪ $note",
-                                color = textPrimary,
-                                fontSize = 14.sp,
-                                modifier = Modifier.fillMaxWidth().clickable { quickNotes.remove(note) }.padding(vertical = 4.dp)
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "▪ $note",
+                                    color = textPrimary,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.weight(1f).clickable {
+                                        noteToDelete = note
+                                    }
+                                )
+                                Text(
+                                    text = "Keep ↗",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentColor,
+                                    modifier = Modifier
+                                        .background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                                        .clickable { sendTextToGoogleKeep(context, note) }
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -639,11 +982,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                                     }
                                     saveDock()
                                 } else {
-                                    if (app.packageName == context.packageName) {
-                                        context.startActivity(Intent(context, DesignerActivity::class.java))
-                                    } else {
-                                        context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { context.startActivity(it) }
-                                    }
+                                    openApp(app.packageName)
                                 }
                             }
                     ) {
