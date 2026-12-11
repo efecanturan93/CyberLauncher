@@ -20,6 +20,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -313,20 +317,26 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
             .statusBarsPadding()
             .pointerInput(gestureDown, gestureRight, gestureLeft) {
-                detectDragGestures(
-                    onDragStart = { dragX = 0f; dragY = 0f },
-                    onDragEnd = {
-                        if (abs(dragX) > abs(dragY)) {
-                            if (dragX > 120f) triggerGesture(gestureRight)
-                            else if (dragX < -120f) triggerGesture(gestureLeft)
-                        } else if (dragY > 120f && scrollState.value == 0) {
-                            triggerGesture(gestureDown)
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val atTop = scrollState.value == 0
+                    var totalX = 0f
+                    var totalY = 0f
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.firstOrNull()?.let {
+                            val d = it.positionChange()
+                            totalX += d.x
+                            totalY += d.y
                         }
+                    } while (event.changes.any { it.pressed })
+
+                    if (abs(totalX) > abs(totalY)) {
+                        if (totalX > 120f) triggerGesture(gestureRight)
+                        else if (totalX < -120f) triggerGesture(gestureLeft)
+                    } else if (totalY > 120f && atTop) {
+                        triggerGesture(gestureDown)
                     }
-                ) { change, dragAmount ->
-                    change.consume()
-                    dragX += dragAmount.x
-                    dragY += dragAmount.y
                 }
             }
             .verticalScroll(scrollState)
