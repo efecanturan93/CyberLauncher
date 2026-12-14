@@ -106,7 +106,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
     fun requestDefaultLauncher() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = context.getSystemService(RoleManager.javaClass)
+            val roleManager = context.getSystemService(RoleManager::class.java)
             if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME) && !roleManager.isRoleHeld(RoleManager.ROLE_HOME)) {
                 roleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
                 return
