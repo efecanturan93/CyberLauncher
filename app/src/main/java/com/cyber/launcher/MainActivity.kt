@@ -10,23 +10,26 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import android.graphics.Color as AndroidColor
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -61,6 +64,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.abs
@@ -72,8 +76,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#BF161D2C"))
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         super.onCreate(savedInstanceState)
         appWidgetManager = AppWidgetManager.getInstance(this)
         appWidgetHost = AppWidgetHost(this, 1907)
@@ -96,6 +104,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetHost) {
     val context = LocalContext.current
@@ -115,6 +124,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var gestureLeft by remember { mutableStateOf(prefs.getString("gesture_left", "NONE") ?: "NONE") }
     var gestureDouble by remember { mutableStateOf(prefs.getString("gesture_double", "BOOST") ?: "BOOST") }
     var showDock by remember { mutableStateOf(prefs.getBoolean("mod_dock", true)) }
+    var showFrequent by remember { mutableStateOf(prefs.getBoolean("mod_frequent", true)) }
     var showWidget by remember { mutableStateOf(prefs.getBoolean("mod_widget", true)) }
     var showNotes by remember { mutableStateOf(prefs.getBoolean("mod_notes", true)) }
     var gridCols by remember { mutableIntStateOf(prefs.getInt("grid_cols", 2)) }
@@ -122,6 +132,26 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var installedApps by remember { mutableStateOf(AppCache.cachedApps) }
     var appReloadSignal by remember { mutableIntStateOf(0) }
     var longPressedApp by remember { mutableStateOf<AppInfo?>(null) }
+
+    val usageCounts = remember {
+        mutableStateMapOf<String, Int>().apply {
+            val raw = prefs.getString("app_usage_counts", null)
+            if (raw != null) {
+                try {
+                    val obj = JSONObject(raw)
+                    obj.keys().forEach { k -> put(k, obj.optInt(k, 0)) }
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    fun recordAppLaunch(packageName: String) {
+        val next = (usageCounts[packageName] ?: 0) + 1
+        usageCounts[packageName] = next
+        val obj = JSONObject()
+        usageCounts.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString("app_usage_counts", obj.toString()).apply()
+    }
 
     DisposableEffect(context) {
         val pkgReceiver = object : BroadcastReceiver() {
@@ -200,6 +230,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 gestureLeft = prefs.getString("gesture_left", "NONE") ?: "NONE"
                 gestureDouble = prefs.getString("gesture_double", "BOOST") ?: "BOOST"
                 showDock = prefs.getBoolean("mod_dock", true)
+                showFrequent = prefs.getBoolean("mod_frequent", true)
                 showWidget = prefs.getBoolean("mod_widget", true)
                 showNotes = prefs.getBoolean("mod_notes", true)
                 gridCols = prefs.getInt("grid_cols", 2)
@@ -306,6 +337,16 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val textPrimary = Color(0xFFF1F5F9)
     val textMuted = Color(0xFF94A3B8)
 
+    DisposableEffect(themeId) {
+        val window = (context as? Activity)?.window
+        window?.navigationBarColor = AndroidColor.parseColor("#BF161D2C")
+        window?.statusBarColor = AndroidColor.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window?.isNavigationBarContrastEnforced = false
+        }
+        onDispose {}
+    }
+
     var batteryLevel by remember {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         mutableIntStateOf(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
@@ -357,6 +398,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     }
 
     fun openApp(packageName: String) {
+        recordAppLaunch(packageName)
         if (packageName == context.packageName) {
             context.startActivity(Intent(context, DesignerActivity::class.java))
         } else {
@@ -564,6 +606,13 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         dockPackages.mapNotNull { pkg -> installedApps.find { it.packageName == pkg } }
     }
 
+    val frequentApps = remember(usageCounts.size, installedApps, hiddenPackages.size) {
+        installedApps
+            .filter { !hiddenPackages.contains(it.packageName) && (usageCounts[it.packageName] ?: 0) > 0 }
+            .sortedByDescending { usageCounts[it.packageName] ?: 0 }
+            .take(4)
+    }
+
     val mathResult = remember(searchQuery) {
         val clean = searchQuery.replace(" ", "")
         val match = Regex("^(\\d+)([+\\-*/])(\\d+)$").find(clean)
@@ -611,15 +660,15 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     }
 
     val shortTargetLabel = if (noteAppPkg == "ASK") "Uyg. Seç" else noteAppName.take(10)
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + navBottomPadding),
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
             .statusBarsPadding()
-            .navigationBarsPadding()
             .imePadding()
             .pointerInput(gestureDown, gestureRight, gestureLeft) {
                 awaitEachGesture {
@@ -801,6 +850,51 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     onDeleteNoteRequest = { noteToDelete = it },
                     onSendNoteClick = { sendTextToSelectedNoteApp(context, it) }
                 )
+            }
+        }
+
+        if (showFrequent && frequentApps.isNotEmpty() && searchQuery.isBlank()) {
+            item(key = "frequent_apps") {
+                Spacer(modifier = Modifier.height(14.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = cardBg),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(text = "SIK KULLANILANLAR", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            frequentApps.forEach { app ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(64.dp)
+                                        .combinedClickable(
+                                            onClick = { openApp(app.packageName) },
+                                            onLongClick = { longPressedApp = app }
+                                        )
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .background(bgTop, RoundedCornerShape(13.dp))
+                                            .border(1.dp, cardBorder, RoundedCornerShape(13.dp))
+                                    ) {
+                                        Image(bitmap = app.icon, contentDescription = app.name, modifier = Modifier.size(28.dp))
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(text = app.name, fontSize = 10.sp, color = textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

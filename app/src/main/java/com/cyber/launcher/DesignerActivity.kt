@@ -4,13 +4,13 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import android.graphics.Color as AndroidColor
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,8 +67,12 @@ class DesignerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#BF161D2C"))
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -133,6 +137,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
     var showDock by remember { mutableStateOf(prefs.getBoolean("mod_dock", true)) }
     var showWidget by remember { mutableStateOf(prefs.getBoolean("mod_widget", true)) }
     var showNotes by remember { mutableStateOf(prefs.getBoolean("mod_notes", true)) }
+    var showFrequent by remember { mutableStateOf(prefs.getBoolean("mod_frequent", true)) }
     var gridColumns by remember { mutableIntStateOf(prefs.getInt("grid_cols", 2)) }
 
     var hiddenCount by remember {
@@ -487,6 +492,9 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
                 ModuleSwitchRow("Hızlı Erişim Çubuğu (Dock)", showDock, previewAccent) {
                     showDock = it; savePref { putBoolean("mod_dock", it) }
+                }
+                ModuleSwitchRow("Sık Kullanılanlar Şeridi", showFrequent, previewAccent) {
+                    showFrequent = it; savePref { putBoolean("mod_frequent", it) }
                 }
                 ModuleSwitchRow("Android Widget Alanı", showWidget, previewAccent) {
                     showWidget = it; savePref { putBoolean("mod_widget", it) }
