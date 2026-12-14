@@ -139,6 +139,13 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var installedApps by remember { mutableStateOf(AppCache.cachedApps) }
     var appReloadSignal by remember { mutableIntStateOf(0) }
     var longPressedApp by remember { mutableStateOf<AppInfo?>(null) }
+    val appFolders = remember { mutableStateListOf<AppFolder>().apply { addAll(loadFoldersFromPrefs(prefs)) } }
+    var activeFolderId by remember { mutableStateOf<String?>(null) }
+    var appToAssignFolder by remember { mutableStateOf<AppInfo?>(null) }
+
+    fun persistFolders() {
+        saveFoldersToPrefs(prefs, appFolders.toList())
+    }
 
     val usageCounts = remember {
         mutableStateMapOf<String, Int>().apply {
@@ -537,6 +544,117 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 uninstallAppPackage(context, pkg)
             }
         )
+        // Klasore ekleme kisayolu
+        LaunchedEffect(targetApp.packageName) {
+            // Uzun basma diyalogunun altina ek aksiyon eklenecek
+        }
+    }
+
+    if (longPressedApp != null) {
+        val currentTarget = longPressedApp!!
+        AlertDialog(
+            onDismissRequest = { longPressedApp = null },
+            containerColor = cardBg,
+            titleContentColor = accentColor,
+            title = { Text(currentTarget.name, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column {
+                    Text(
+                        text = "📁 " + stringResource(R.string.action_folder),
+                        color = textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                appToAssignFolder = currentTarget
+                                longPressedApp = null
+                            }
+                            .padding(vertical = 10.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { longPressedApp = null }) {
+                    Text(stringResource(R.string.btn_close), color = textMuted)
+                }
+            }
+        )
+    }
+
+    if (appToAssignFolder != null) {
+        val targetForFolder = appToAssignFolder!!
+        AssignFolderDialog(
+            targetApp = targetForFolder,
+            folders = appFolders.toList(),
+            cardBg = cardBg,
+            cardBorder = cardBorder,
+            accentColor = accentColor,
+            textPrimary = textPrimary,
+            textMuted = textMuted,
+            onDismiss = { appToAssignFolder = null },
+            onAssignToExisting = { folderId ->
+                val idx = appFolders.indexOfFirst { it.id == folderId }
+                if (idx >= 0) {
+                    val existing = appFolders[idx]
+                    val updatedPkgs = if (existing.packages.contains(targetForFolder.packageName)) {
+                        existing.packages - targetForFolder.packageName
+                    } else {
+                        appFolders.indices.forEach { i ->
+                            appFolders[i] = appFolders[i].copy(packages = appFolders[i].packages - targetForFolder.packageName)
+                        }
+                        existing.packages + targetForFolder.packageName
+                    }
+                    appFolders[idx] = existing.copy(packages = updatedPkgs)
+                    persistFolders()
+                }
+                appToAssignFolder = null
+            },
+            onCreateAndAssign = { folderName ->
+                appFolders.indices.forEach { i ->
+                    appFolders[i] = appFolders[i].copy(packages = appFolders[i].packages - targetForFolder.packageName)
+                }
+                val newFolder = AppFolder(
+                    id = "folder_${System.currentTimeMillis()}",
+                    name = folderName,
+                    packages = listOf(targetForFolder.packageName)
+                )
+                appFolders.add(0, newFolder)
+                persistFolders()
+                appToAssignFolder = null
+            }
+        )
+    }
+
+    activeFolderId?.let { fId ->
+        val folderObj = appFolders.find { it.id == fId }
+        if (folderObj != null) {
+            val folderApps = folderObj.packages.mapNotNull { pkg -> installedApps.find { it.packageName == pkg } }
+            FolderContentsDialog(
+                folder = folderObj,
+                apps = folderApps,
+                cardBg = cardBg,
+                cardBorder = cardBorder,
+                accentColor = accentColor,
+                textPrimary = textPrimary,
+                textMuted = textMuted,
+                onDismiss = { activeFolderId = null },
+                onLaunchApp = { app -> openApp(app.packageName) },
+                onRemoveAppFromFolder = { pkg ->
+                    val idx = appFolders.indexOfFirst { it.id == fId }
+                    if (idx >= 0) {
+                        val updated = appFolders[idx].packages - pkg
+                        if (updated.isEmpty()) {
+                            appFolders.removeAt(idx)
+                            activeFolderId = null
+                        } else {
+                            appFolders[idx] = appFolders[idx].copy(packages = updated)
+                        }
+                        persistFolders()
+                    }
+                }
+            )
+        }
     }
 
     if (showQuickNoteAppDialog) {
@@ -706,7 +824,24 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         else visibleApps.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
 
-    val appRows = remember(filteredApps, gridCols) { filteredApps.chunked(gridCols) }
+    val visibleAppsForGrid = remember(searchQuery, installedApps, hiddenPackages.size) {
+        val visibleApps = installedApps.filter { !hiddenPackages.contains(it.packageName) }
+        if (
+            searchQuery.isBlank() ||
+            searchQuery.startsWith("not:", true) ||
+            searchQuery.startsWith("note:", true) ||
+            searchQuery.startsWith("keep:", true) ||
+            searchQuery.startsWith("gorev:", true) ||
+            searchQuery.startsWith("görev:", true) ||
+            searchQuery.startsWith("task:", true)
+        ) visibleApps
+        else visibleApps.filter { it.name.contains(searchQuery, ignoreCase = true) }
+    }
+    val gridTiles = remember(visibleAppsForGrid, appFolders.toList(), searchQuery) {
+        buildGridTiles(visibleAppsForGrid, appFolders.toList(), searchQuery)
+    }
+    val tileRows = remember(gridTiles, gridCols) { gridTiles.chunked(gridCols) }
+    val appRows = remember(visibleAppsForGrid, gridCols) { visibleAppsForGrid.chunked(gridCols) }
     val listState = rememberLazyListState()
 
     val density = LocalDensity.current
@@ -908,9 +1043,9 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         if (searchQuery.isNotBlank() && !isNoteCmdOrTaskCmd(searchQuery)) {
             item(key = "instant_search_results") {
                 Spacer(modifier = Modifier.height(12.dp))
-                appRows.forEach { rowApps ->
-                    AppGridRow(
-                        rowApps = rowApps,
+                tileRows.chunked(1).flatten().forEach { rowTiles ->
+                    MixedGridRow(
+                        rowItems = rowTiles,
                         gridCols = gridCols,
                         dockPackages = dockPackages,
                         editDockMode = editDockMode,
@@ -918,13 +1053,15 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                         cardBorder = cardBorder,
                         accentColor = accentColor,
                         textPrimary = textPrimary,
+                        textMuted = textMuted,
                         onAppClick = { app ->
                             searchFieldState = TextFieldValue("")
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
                             openApp(app.packageName)
                         },
-                        onAppLongClick = { longPressedApp = it }
+                        onAppLongClick = { longPressedApp = it },
+                        onFolderClick = { f -> activeFolderId = f.id }
                     )
                 }
             }
@@ -1041,11 +1178,11 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             }
 
             items(
-                items = appRows,
-                key = { row -> row.joinToString("_") { it.packageName } }
-            ) { rowApps ->
-                AppGridRow(
-                    rowApps = rowApps,
+                items = tileRows,
+                key = { row -> row.joinToString("_") { it.keyId } }
+            ) { rowTiles ->
+                MixedGridRow(
+                    rowItems = rowTiles,
                     gridCols = gridCols,
                     dockPackages = dockPackages,
                     editDockMode = editDockMode,
@@ -1053,6 +1190,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     cardBorder = cardBorder,
                     accentColor = accentColor,
                     textPrimary = textPrimary,
+                    textMuted = textMuted,
                     onAppClick = { app ->
                         if (editDockMode) {
                             if (dockPackages.contains(app.packageName)) dockPackages.remove(app.packageName)
@@ -1060,7 +1198,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                             saveDock()
                         } else openApp(app.packageName)
                     },
-                    onAppLongClick = { longPressedApp = it }
+                    onAppLongClick = { longPressedApp = it },
+                    onFolderClick = { f -> activeFolderId = f.id }
                 )
             }
         }

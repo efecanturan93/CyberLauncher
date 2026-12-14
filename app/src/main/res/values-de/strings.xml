@@ -112,4 +112,11 @@
     <string name="sketch_hint">Unten mit dem Finger zeichnen</string>
     <string name="btn_sketch_clear">Löschen</string>
     <string name="btn_sketch_share">Skizze teilen ↗</string>
+    <string name="action_folder">In Ordner verschieben</string>
+    <string name="dlg_folder_title">Ordner: %1$s</string>
+    <string name="dlg_select_folder_title">Ordner wählen oder erstellen</string>
+    <string name="dlg_new_folder_hint">Neuer Ordnername (z. B. Tools)</string>
+    <string name="btn_create_add">Erstellen &amp; hinzufügen</string>
+    <string name="btn_remove_from_folder">Entfernen</string>
+    <string name="folder_apps_count">%1$d Apps</string>
 </resources>

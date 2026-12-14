@@ -112,4 +112,11 @@
     <string name="sketch_hint">Parmağınla aşağıya çizim yap</string>
     <string name="btn_sketch_clear">Temizle</string>
     <string name="btn_sketch_share">Çizimi Paylaş ↗</string>
+    <string name="action_folder">Klasöre Ekle</string>
+    <string name="dlg_folder_title">Klasör: %1$s</string>
+    <string name="dlg_select_folder_title">Klasör Seç veya Oluştur</string>
+    <string name="dlg_new_folder_hint">Yeni klasör adı (ör. Araçlar)</string>
+    <string name="btn_create_add">Oluştur ve Ekle</string>
+    <string name="btn_remove_from_folder">Çıkar</string>
+    <string name="folder_apps_count">%1$d uygulama</string>
 </resources>

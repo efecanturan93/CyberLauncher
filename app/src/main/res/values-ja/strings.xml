@@ -112,4 +112,11 @@
     <string name="sketch_hint">指で下に自由に描けます</string>
     <string name="btn_sketch_clear">消去</string>
     <string name="btn_sketch_share">手描きを共有 ↗</string>
+    <string name="action_folder">フォルダに追加</string>
+    <string name="dlg_folder_title">フォルダ: %1$s</string>
+    <string name="dlg_select_folder_title">フォルダを選択または作成</string>
+    <string name="dlg_new_folder_hint">新しいフォルダ名（例: ツール）</string>
+    <string name="btn_create_add">作成して追加</string>
+    <string name="btn_remove_from_folder">削除</string>
+    <string name="folder_apps_count">%1$d アプリ</string>
 </resources>

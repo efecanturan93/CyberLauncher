@@ -112,4 +112,11 @@
     <string name="sketch_hint">Draw with your finger below</string>
     <string name="btn_sketch_clear">Clear</string>
     <string name="btn_sketch_share">Share Sketch ↗</string>
+    <string name="action_folder">Add to Folder</string>
+    <string name="dlg_folder_title">Folder: %1$s</string>
+    <string name="dlg_select_folder_title">Choose or Create Folder</string>
+    <string name="dlg_new_folder_hint">New folder name (e.g. Tools)</string>
+    <string name="btn_create_add">Create &amp; Add</string>
+    <string name="btn_remove_from_folder">Remove</string>
+    <string name="folder_apps_count">%1$d apps</string>
 </resources>

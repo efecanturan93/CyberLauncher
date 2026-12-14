@@ -112,4 +112,11 @@
     <string name="sketch_hint">Dibuja con el dedo abajo</string>
     <string name="btn_sketch_clear">Limpiar</string>
     <string name="btn_sketch_share">Compartir dibujo ↗</string>
+    <string name="action_folder">Añadir a carpeta</string>
+    <string name="dlg_folder_title">Carpeta: %1$s</string>
+    <string name="dlg_select_folder_title">Elegir o crear carpeta</string>
+    <string name="dlg_new_folder_hint">Nombre de carpeta (ej. Herramientas)</string>
+    <string name="btn_create_add">Crear y añadir</string>
+    <string name="btn_remove_from_folder">Quitar</string>
+    <string name="folder_apps_count">%1$d apps</string>
 </resources>
