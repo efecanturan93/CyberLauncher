@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +26,7 @@ fun SearchActionSection(
     searchFieldState: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
     searchFocusRequester: FocusRequester,
+    onSearchFocused: () -> Unit,
     mathResult: String?,
     shortTargetLabel: String,
     bgTop: Color,
@@ -78,7 +80,12 @@ fun SearchActionSection(
             focusedTextColor = textPrimary,
             unfocusedTextColor = textPrimary
         ),
-        modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester)
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(searchFocusRequester)
+            .onFocusChanged { state ->
+                if (state.isFocused) onSearchFocused()
+            }
     )
 
     Spacer(modifier = Modifier.height(8.dp))

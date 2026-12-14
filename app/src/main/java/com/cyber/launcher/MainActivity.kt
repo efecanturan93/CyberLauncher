@@ -51,6 +51,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -666,6 +668,23 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val currentDate = remember { SimpleDateFormat("dd MMM EEEE", Locale.getDefault()).format(Date()).uppercase(Locale.getDefault()) }
     val listState = rememberLazyListState()
 
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val isKeyboardOpen = imeBottomPx > 0
+    var wasKeyboardOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isKeyboardOpen) {
+        if (isKeyboardOpen) {
+            wasKeyboardOpen = true
+            delay(80)
+            listState.animateScrollToItem(if (showDock) 3 else 2)
+        } else if (wasKeyboardOpen) {
+            wasKeyboardOpen = false
+            focusManager.clearFocus(force = true)
+            listState.animateScrollToItem(0)
+        }
+    }
+
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 0.97f,
@@ -780,6 +799,12 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 searchFieldState = searchFieldState,
                 onValueChange = { searchFieldState = it },
                 searchFocusRequester = searchFocusRequester,
+                onSearchFocused = {
+                    coroutineScope.launch {
+                        delay(80)
+                        listState.animateScrollToItem(if (showDock) 3 else 2)
+                    }
+                },
                 mathResult = mathResult,
                 shortTargetLabel = shortTargetLabel,
                 bgTop = bgTop,
@@ -837,6 +862,31 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     sendTextToSelectedNoteApp(context, noteTxt)
                 }
             )
+        }
+
+        if (searchQuery.isNotBlank() && !isNoteCmdOrTaskCmd(searchQuery)) {
+            item(key = "instant_search_results") {
+                Spacer(modifier = Modifier.height(12.dp))
+                appRows.forEach { rowApps ->
+                    AppGridRow(
+                        rowApps = rowApps,
+                        gridCols = gridCols,
+                        dockPackages = dockPackages,
+                        editDockMode = editDockMode,
+                        cardBg = cardBg,
+                        cardBorder = cardBorder,
+                        accentColor = accentColor,
+                        textPrimary = textPrimary,
+                        onAppClick = { app ->
+                            searchFieldState = TextFieldValue("")
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            openApp(app.packageName)
+                        },
+                        onAppLongClick = { longPressedApp = it }
+                    )
+                }
+            }
         }
 
         if (showWidget) {
@@ -930,46 +980,57 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             }
         }
 
-        item(key = "app_cloud_header") {
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (editDockMode) stringResource(R.string.app_cloud_edit_hint) else stringResource(R.string.app_cloud_title),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = accentColor
-                )
-                Text(text = stringResource(R.string.app_cloud_options_hint), fontSize = 10.sp, color = textMuted)
+        if (searchQuery.isBlank() || isNoteCmdOrTaskCmd(searchQuery)) {
+            item(key = "app_cloud_header") {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (editDockMode) stringResource(R.string.app_cloud_edit_hint) else stringResource(R.string.app_cloud_title),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor
+                    )
+                    Text(text = stringResource(R.string.app_cloud_options_hint), fontSize = 10.sp, color = textMuted)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
-            Spacer(modifier = Modifier.height(8.dp))
-        }
 
-        items(
-            items = appRows,
-            key = { row -> row.joinToString("_") { it.packageName } }
-        ) { rowApps ->
-            AppGridRow(
-                rowApps = rowApps,
-                gridCols = gridCols,
-                dockPackages = dockPackages,
-                editDockMode = editDockMode,
-                cardBg = cardBg,
-                cardBorder = cardBorder,
-                accentColor = accentColor,
-                textPrimary = textPrimary,
-                onAppClick = { app ->
-                    if (editDockMode) {
-                        if (dockPackages.contains(app.packageName)) dockPackages.remove(app.packageName)
-                        else if (dockPackages.size < 5) dockPackages.add(app.packageName)
-                        saveDock()
-                    } else openApp(app.packageName)
-                },
-                onAppLongClick = { longPressedApp = it }
-            )
+            items(
+                items = appRows,
+                key = { row -> row.joinToString("_") { it.packageName } }
+            ) { rowApps ->
+                AppGridRow(
+                    rowApps = rowApps,
+                    gridCols = gridCols,
+                    dockPackages = dockPackages,
+                    editDockMode = editDockMode,
+                    cardBg = cardBg,
+                    cardBorder = cardBorder,
+                    accentColor = accentColor,
+                    textPrimary = textPrimary,
+                    onAppClick = { app ->
+                        if (editDockMode) {
+                            if (dockPackages.contains(app.packageName)) dockPackages.remove(app.packageName)
+                            else if (dockPackages.size < 5) dockPackages.add(app.packageName)
+                            saveDock()
+                        } else openApp(app.packageName)
+                    },
+                    onAppLongClick = { longPressedApp = it }
+                )
+            }
         }
     }
+}
+
+private fun isNoteCmdOrTaskCmd(q: String): Boolean {
+    return q.startsWith("not:", true) ||
+        q.startsWith("note:", true) ||
+        q.startsWith("keep:", true) ||
+        q.startsWith("gorev:", true) ||
+        q.startsWith("görev:", true) ||
+        q.startsWith("task:", true)
 }
