@@ -60,8 +60,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +73,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -341,6 +344,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFocusRequester = remember { FocusRequester() }
+    val coroutineScope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE) }
 
     var themeId by remember { mutableStateOf(prefs.getString("theme_id", "SKY") ?: "SKY") }
@@ -458,7 +462,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    var searchQuery by remember { mutableStateOf("") }
+    var searchFieldState by remember { mutableStateOf(TextFieldValue("")) }
+    val searchQuery = searchFieldState.text
     var noteToDelete by remember { mutableStateOf<String?>(null) }
 
     val quickNotes = remember {
@@ -946,6 +951,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
             .statusBarsPadding()
+            .imePadding()
             .pointerInput(gestureDown, gestureRight, gestureLeft) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1141,8 +1147,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         item(key = "search_bar") {
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
+                value = searchFieldState,
+                onValueChange = { searchFieldState = it },
                 placeholder = {
                     Column {
                         Text("Uygulama ara veya hesapla (Örn: 24*15)", color = textMuted, fontSize = 12.sp)
@@ -1161,7 +1167,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                                 .size(26.dp)
                                 .background(cardBorder, CircleShape)
                                 .clickable {
-                                    searchQuery = ""
+                                    searchFieldState = TextFieldValue("")
                                     focusManager.clearFocus(force = true)
                                     keyboardController?.hide()
                                 }
@@ -1196,9 +1202,14 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                         .background(cardBg, RoundedCornerShape(10.dp))
                         .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
                         .clickable {
-                            searchQuery = "not: "
+                            val txt = "not: "
+                            searchFieldState = TextFieldValue(text = txt, selection = TextRange(txt.length))
                             try { searchFocusRequester.requestFocus() } catch (_: Exception) {}
                             keyboardController?.show()
+                            coroutineScope.launch {
+                                val searchIndex = if (showDock) 3 else 2
+                                listState.animateScrollToItem(searchIndex)
+                            }
                         }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
@@ -1210,9 +1221,14 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                         .background(cardBg, RoundedCornerShape(10.dp))
                         .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
                         .clickable {
-                            searchQuery = "gorev: "
+                            val txt = "gorev: "
+                            searchFieldState = TextFieldValue(text = txt, selection = TextRange(txt.length))
                             try { searchFocusRequester.requestFocus() } catch (_: Exception) {}
                             keyboardController?.show()
+                            coroutineScope.launch {
+                                val searchIndex = if (showDock) 3 else 2
+                                listState.animateScrollToItem(searchIndex)
+                            }
                         }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
@@ -1232,7 +1248,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 Button(
                     onClick = {
                         val taskTxt = searchQuery.substringAfter(":").trim()
-                        searchQuery = ""
+                        searchFieldState = TextFieldValue("")
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()
                         sendToGoogleTasks(context, taskTxt)
@@ -1251,7 +1267,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                         onClick = {
                             quickNotes.add(searchQuery.substring(4).trim())
                             saveNotes()
-                            searchQuery = ""
+                            searchFieldState = TextFieldValue("")
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
                         },
@@ -1262,7 +1278,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     Button(
                         onClick = {
                             val txt = searchQuery.substring(4).trim()
-                            searchQuery = ""
+                            searchFieldState = TextFieldValue("")
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
                             sendTextToSelectedNoteApp(context, txt)
@@ -1278,7 +1294,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 Button(
                     onClick = {
                         val txt = searchQuery.substring(5).trim()
-                        searchQuery = ""
+                        searchFieldState = TextFieldValue("")
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()
                         sendTextToSelectedNoteApp(context, txt)
