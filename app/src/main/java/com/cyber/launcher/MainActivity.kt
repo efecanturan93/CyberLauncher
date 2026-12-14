@@ -15,6 +15,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -259,6 +260,22 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var searchFieldState by remember { mutableStateOf(TextFieldValue("")) }
     val searchQuery = searchFieldState.text
     var noteToDelete by remember { mutableStateOf<String?>(null) }
+
+    val defaultNoteCmd = if (isTurkish) "not: " else "note: "
+    val defaultTaskCmd = if (isTurkish) "gorev: " else "task: "
+
+    val voiceNoteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spokenText = matches?.firstOrNull()?.trim().orEmpty()
+            if (spokenText.isNotEmpty()) {
+                val formatted = "$defaultNoteCmd$spokenText"
+                searchFieldState = TextFieldValue(text = formatted, selection = TextRange(formatted.length))
+            }
+        }
+    }
 
     val defNote1 = stringResource(R.string.default_note_1)
     val defNote2 = stringResource(R.string.default_note_2)
@@ -663,8 +680,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
     val shortTargetLabel = if (noteAppPkg == "ASK" || noteAppName.isBlank()) stringResource(R.string.target_choose_app) else noteAppName.take(10)
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val defaultNoteCmd = if (isTurkish) "not: " else "note: "
-    val defaultTaskCmd = if (isTurkish) "gorev: " else "task: "
+    val voicePromptText = stringResource(R.string.voice_prompt)
+    val voiceUnavailableText = stringResource(R.string.voice_unavailable)
 
     LazyColumn(
         state = listState,
@@ -788,6 +805,18 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     keyboardController?.show()
                     coroutineScope.launch { listState.animateScrollToItem(if (showDock) 3 else 2) }
                 },
+                onVoiceChipClick = {
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, voicePromptText)
+                    }
+                    try {
+                        voiceNoteLauncher.launch(intent)
+                    } catch (_: Exception) {
+                        Toast.makeText(context, voiceUnavailableText, Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onSendTaskClick = { taskTxt ->
                     searchFieldState = TextFieldValue("")
                     focusManager.clearFocus(force = true)
@@ -842,6 +871,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 QuickNotesCard(
                     notes = quickNotes.toList(),
                     shortTargetLabel = shortTargetLabel,
+                    bgTop = bgTop,
                     cardBg = cardBg,
                     cardBorder = cardBorder,
                     accentColor = accentColor,

@@ -104,4 +104,12 @@
     <string name="btn_restore_hidden">Gizlenen Uygulamaları Geri Göster (%1$d)</string>
     <string name="btn_system_home">Sistem Varsayılan Ana Ekran Ayarını Aç</string>
     <string name="toast_tasks_missing">Google Görevler yüklü değil, genel paylaşım açılıyor</string>
+    <string name="chip_voice">🎙 Sesli Not</string>
+    <string name="voice_prompt">Notunuzu söyleyin...</string>
+    <string name="voice_unavailable">Bu cihazda ses tanıma servisi bulunamadı</string>
+    <string name="btn_sketch_open">✎ ÇİZ</string>
+    <string name="btn_sketch_close">KAPAT ✕</string>
+    <string name="sketch_hint">Parmağınla aşağıya çizim yap</string>
+    <string name="btn_sketch_clear">Temizle</string>
+    <string name="btn_sketch_share">Çizimi Paylaş ↗</string>
 </resources>

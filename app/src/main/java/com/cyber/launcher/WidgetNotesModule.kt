@@ -8,8 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -89,6 +88,7 @@ fun WidgetHostCard(
 fun QuickNotesCard(
     notes: List<String>,
     shortTargetLabel: String,
+    bgTop: Color,
     cardBg: Color,
     cardBorder: Color,
     accentColor: Color,
@@ -99,6 +99,8 @@ fun QuickNotesCard(
     onDeleteNoteRequest: (String) -> Unit,
     onSendNoteClick: (String) -> Unit
 ) {
+    var sketchMode by remember { mutableStateOf(false) }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = cardBg),
         shape = RoundedCornerShape(16.dp),
@@ -111,25 +113,44 @@ fun QuickNotesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(text = stringResource(R.string.notes_title), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = stringResource(R.string.notes_default_prefix, shortTargetLabel.uppercase()),
+                        text = if (sketchMode) stringResource(R.string.btn_sketch_close) else stringResource(R.string.btn_sketch_open),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = textMuted,
-                        modifier = Modifier.clickable { onChangeTargetClick() }
+                        color = if (sketchMode) Color(0xFFFDA4AF) else accentColor,
+                        modifier = Modifier
+                            .background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                            .clickable { sketchMode = !sketchMode }
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     )
-                    Text(
-                        text = stringResource(R.string.btn_open_ext),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor,
-                        modifier = Modifier.clickable { onOpenTargetAppClick() }
-                    )
+                    if (!sketchMode) {
+                        Text(
+                            text = stringResource(R.string.notes_default_prefix, shortTargetLabel.uppercase()),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = textMuted,
+                            modifier = Modifier.clickable { onChangeTargetClick() }
+                        )
+                        Text(
+                            text = stringResource(R.string.btn_open_ext),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor,
+                            modifier = Modifier.clickable { onOpenTargetAppClick() }
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            if (notes.isEmpty()) {
+            if (sketchMode) {
+                SketchPadSection(
+                    bgTop = bgTop,
+                    cardBorder = cardBorder,
+                    accentColor = accentColor,
+                    textMuted = textMuted
+                )
+            } else if (notes.isEmpty()) {
                 Text(text = stringResource(R.string.notes_empty), fontSize = 12.sp, color = textMuted)
             } else {
                 notes.forEach { note ->

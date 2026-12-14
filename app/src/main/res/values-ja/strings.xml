@@ -104,4 +104,12 @@
     <string name="btn_restore_hidden">非表示アプリを再表示 (%1$d)</string>
     <string name="btn_system_home">システムのホーム設定を開く</string>
     <string name="toast_tasks_missing">Google ToDoリストが未インストールのため共有画面を開きます</string>
+    <string name="chip_voice">🎙 音声メモ</string>
+    <string name="voice_prompt">メモを話してください...</string>
+    <string name="voice_unavailable">音声認識が利用できません</string>
+    <string name="btn_sketch_open">✎ 手描き</string>
+    <string name="btn_sketch_close">閉じる ✕</string>
+    <string name="sketch_hint">指で下に自由に描けます</string>
+    <string name="btn_sketch_clear">消去</string>
+    <string name="btn_sketch_share">手描きを共有 ↗</string>
 </resources>

@@ -104,4 +104,12 @@
     <string name="btn_restore_hidden">Ausgeblendete Apps zeigen (%1$d)</string>
     <string name="btn_system_home">System-Startbildschirm-Einstellungen öffnen</string>
     <string name="toast_tasks_missing">Google Tasks nicht installiert, Teilen-Menü wird geöffnet</string>
+    <string name="chip_voice">🎙 Sprache</string>
+    <string name="voice_prompt">Notiz sprechen...</string>
+    <string name="voice_unavailable">Spracherkennung nicht verfügbar</string>
+    <string name="btn_sketch_open">✎ ZEICHNEN</string>
+    <string name="btn_sketch_close">SCHLIESSEN ✕</string>
+    <string name="sketch_hint">Unten mit dem Finger zeichnen</string>
+    <string name="btn_sketch_clear">Löschen</string>
+    <string name="btn_sketch_share">Skizze teilen ↗</string>
 </resources>

@@ -104,4 +104,12 @@
     <string name="btn_restore_hidden">Restore Hidden Apps (%1$d)</string>
     <string name="btn_system_home">Open System Default Home Settings</string>
     <string name="toast_tasks_missing">Google Tasks not installed, opening share sheet</string>
+    <string name="chip_voice">🎙 Voice</string>
+    <string name="voice_prompt">Speak your note...</string>
+    <string name="voice_unavailable">Voice recognition not available on this device</string>
+    <string name="btn_sketch_open">✎ SKETCH</string>
+    <string name="btn_sketch_close">CLOSE ✕</string>
+    <string name="sketch_hint">Draw with your finger below</string>
+    <string name="btn_sketch_clear">Clear</string>
+    <string name="btn_sketch_share">Share Sketch ↗</string>
 </resources>

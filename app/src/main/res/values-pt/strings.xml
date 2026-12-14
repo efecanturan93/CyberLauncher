@@ -104,4 +104,12 @@
     <string name="btn_restore_hidden">Restaurar apps ocultos (%1$d)</string>
     <string name="btn_system_home">Abrir configurações de início do sistema</string>
     <string name="toast_tasks_missing">Google Tarefas não instalado, abrindo compartilhamento</string>
+    <string name="chip_voice">🎙 Voz</string>
+    <string name="voice_prompt">Fale sua nota...</string>
+    <string name="voice_unavailable">Reconhecimento de voz indisponível</string>
+    <string name="btn_sketch_open">✎ DESENHAR</string>
+    <string name="btn_sketch_close">FECHAR ✕</string>
+    <string name="sketch_hint">Desenhe com o dedo abaixo</string>
+    <string name="btn_sketch_clear">Limpar</string>
+    <string name="btn_sketch_share">Compartilhar desenho ↗</string>
 </resources>

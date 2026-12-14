@@ -36,6 +36,7 @@ fun SearchActionSection(
     onClearClick: () -> Unit,
     onQuickNoteChipClick: () -> Unit,
     onQuickTaskChipClick: () -> Unit,
+    onVoiceChipClick: () -> Unit,
     onSendTaskClick: (String) -> Unit,
     onPinNoteClick: (String) -> Unit,
     onSendNoteClick: (String) -> Unit
@@ -91,7 +92,7 @@ fun SearchActionSection(
                 .background(cardBg, RoundedCornerShape(10.dp))
                 .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
                 .clickable { onQuickNoteChipClick() }
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 11.dp, vertical = 6.dp)
         ) {
             Text(text = stringResource(R.string.chip_note), color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
@@ -101,9 +102,19 @@ fun SearchActionSection(
                 .background(cardBg, RoundedCornerShape(10.dp))
                 .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
                 .clickable { onQuickTaskChipClick() }
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 11.dp, vertical = 6.dp)
         ) {
             Text(text = stringResource(R.string.chip_task), color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Box(
+            modifier = Modifier
+                .background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                .border(1.dp, accentColor.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                .clickable { onVoiceChipClick() }
+                .padding(horizontal = 11.dp, vertical = 6.dp)
+        ) {
+            Text(text = stringResource(R.string.chip_voice), color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
     }
 
