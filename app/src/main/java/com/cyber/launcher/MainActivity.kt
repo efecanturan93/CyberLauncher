@@ -224,6 +224,48 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         }
     }
 
+    var currentTime by remember {
+        mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+    }
+    var currentDate by remember {
+        mutableStateOf(SimpleDateFormat("dd MMM EEEE", Locale.getDefault()).format(Date()).uppercase(Locale.getDefault()))
+    }
+
+    fun refreshClockNow() {
+        val now = Date()
+        val loc = Locale.getDefault()
+        currentTime = SimpleDateFormat("HH:mm", loc).format(now)
+        currentDate = SimpleDateFormat("dd MMM EEEE", loc).format(now).uppercase(loc)
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            refreshClockNow()
+            delay(15_000L)
+        }
+    }
+
+    DisposableEffect(context) {
+        val tickReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                refreshClockNow()
+            }
+        }
+        val tickFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(tickReceiver, tickFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(tickReceiver, tickFilter)
+        }
+        onDispose {
+            try { context.unregisterReceiver(tickReceiver) } catch (_: Exception) {}
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -665,39 +707,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     }
 
     val appRows = remember(filteredApps, gridCols) { filteredApps.chunked(gridCols) }
-    var currentTime by remember {
-        mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
-    }
-    fun refreshClockNow() {
-        currentTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            refreshClockNow()
-            delay(15_000L)
-        }
-    }
-    DisposableEffect(context) {
-        val tickReceiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                refreshClockNow()
-            }
-        }
-        val tickFilter = IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK)
-            addAction(Intent.ACTION_TIME_CHANGED)
-            addAction(Intent.ACTION_TIMEZONE_CHANGED)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(tickReceiver, tickFilter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            context.registerReceiver(tickReceiver, tickFilter)
-        }
-        onDispose {
-            try { context.unregisterReceiver(tickReceiver) } catch (_: Exception) {}
-        }
-    }
-    val currentDate = remember { SimpleDateFormat("dd MMM EEEE", Locale.getDefault()).format(Date()).uppercase(Locale.getDefault()) }
     val listState = rememberLazyListState()
 
     val density = LocalDensity.current
