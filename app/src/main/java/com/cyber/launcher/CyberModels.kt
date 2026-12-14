@@ -18,8 +18,8 @@ data class AppInfo(val name: String, val packageName: String, val icon: ImageBit
 data class WeatherState(
     val cityLabel: String = "",
     val tempText: String = "--°C",
-    val condition: String = "Yükleniyor...",
-    val rainInfo: String = "Yağmur: --%"
+    val condition: String = "",
+    val rainInfo: String = ""
 )
 
 object AppCache {
@@ -74,9 +74,7 @@ fun openAppInfoSettings(context: Context, packageName: String) {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         context.startActivity(intent)
-    } catch (_: Exception) {
-        Toast.makeText(context, "Uygulama bilgisi açılamadı", Toast.LENGTH_SHORT).show()
-    }
+    } catch (_: Exception) {}
 }
 
 fun uninstallAppPackage(context: Context, packageName: String) {
@@ -86,9 +84,7 @@ fun uninstallAppPackage(context: Context, packageName: String) {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         context.startActivity(intent)
-    } catch (_: Exception) {
-        Toast.makeText(context, "Bu uygulama kaldırılamıyor", Toast.LENGTH_SHORT).show()
-    }
+    } catch (_: Exception) {}
 }
 
 fun sendTextToSelectedNoteApp(context: Context, noteText: String) {
@@ -97,7 +93,7 @@ fun sendTextToSelectedNoteApp(context: Context, noteText: String) {
 
     val baseSend = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "CyberLauncher Notu")
+        putExtra(Intent.EXTRA_SUBJECT, "CyberLauncher")
         putExtra(Intent.EXTRA_TEXT, noteText)
     }
 
@@ -110,10 +106,8 @@ fun sendTextToSelectedNoteApp(context: Context, noteText: String) {
     }
 
     try {
-        context.startActivity(Intent.createChooser(baseSend, "Not Uygulaması Seç"))
-    } catch (_: Exception) {
-        Toast.makeText(context, "Paylaşılacak uygulama bulunamadı", Toast.LENGTH_SHORT).show()
-    }
+        context.startActivity(Intent.createChooser(baseSend, context.getString(R.string.dlg_note_app_title)))
+    } catch (_: Exception) {}
 }
 
 fun sendToGoogleTasks(context: Context, taskText: String) {
@@ -131,12 +125,12 @@ fun sendToGoogleTasks(context: Context, taskText: String) {
         if (launchIntent != null) {
             context.startActivity(launchIntent)
         } else {
-            Toast.makeText(context, "Google Görevler yüklü değil, genel paylaşım açılıyor", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.toast_tasks_missing), Toast.LENGTH_SHORT).show()
             val fallback = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, taskText)
             }
-            try { context.startActivity(Intent.createChooser(fallback, "Görev Uygulaması Seç")) } catch (_: Exception) {}
+            try { context.startActivity(Intent.createChooser(fallback, context.getString(R.string.target_choose_app))) } catch (_: Exception) {}
         }
     }
 }

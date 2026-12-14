@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -115,9 +116,12 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val coroutineScope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE) }
 
+    val isTurkish = Locale.getDefault().language == "tr"
+    val defaultCity = if (isTurkish) "İzmir" else "London"
+
     var themeId by remember { mutableStateOf(prefs.getString("theme_id", "SKY") ?: "SKY") }
     var noteAppPkg by remember { mutableStateOf(prefs.getString("note_app_pkg", "ASK") ?: "ASK") }
-    var noteAppName by remember { mutableStateOf(prefs.getString("note_app_name", "Her Zaman Sor") ?: "Her Zaman Sor") }
+    var noteAppName by remember { mutableStateOf(prefs.getString("note_app_name", "") ?: "") }
 
     var gestureDown by remember { mutableStateOf(prefs.getString("gesture_down", "NOTIF") ?: "NOTIF") }
     var gestureRight by remember { mutableStateOf(prefs.getString("gesture_right", "CAMERA") ?: "CAMERA") }
@@ -196,7 +200,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var lastWeatherFetchMs by remember { mutableLongStateOf(0L) }
     var weatherRefreshTrigger by remember { mutableIntStateOf(0) }
     var showCityDialog by remember { mutableStateOf(false) }
-    var cityInput by remember { mutableStateOf(prefs.getString("weather_city", "İzmir") ?: "İzmir") }
+    var cityInput by remember { mutableStateOf(prefs.getString("weather_city", defaultCity) ?: defaultCity) }
 
     var showQuickNoteAppDialog by remember { mutableStateOf(false) }
     val shareableNoteApps = remember { getAvailableNoteApps(context) }
@@ -224,7 +228,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 keyboardController?.hide()
                 themeId = prefs.getString("theme_id", "SKY") ?: "SKY"
                 noteAppPkg = prefs.getString("note_app_pkg", "ASK") ?: "ASK"
-                noteAppName = prefs.getString("note_app_name", "Her Zaman Sor") ?: "Her Zaman Sor"
+                noteAppName = prefs.getString("note_app_name", "") ?: ""
                 gestureDown = prefs.getString("gesture_down", "NOTIF") ?: "NOTIF"
                 gestureRight = prefs.getString("gesture_right", "CAMERA") ?: "CAMERA"
                 gestureLeft = prefs.getString("gesture_left", "NONE") ?: "NONE"
@@ -234,7 +238,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 showWidget = prefs.getBoolean("mod_widget", true)
                 showNotes = prefs.getBoolean("mod_notes", true)
                 gridCols = prefs.getInt("grid_cols", 2)
-                cityInput = prefs.getString("weather_city", "İzmir") ?: "İzmir"
+                cityInput = prefs.getString("weather_city", defaultCity) ?: defaultCity
 
                 val rawHidden = prefs.getString("hidden_pkgs", "") ?: ""
                 val newHidden = rawHidden.split(",").filter { it.isNotBlank() }
@@ -256,6 +260,9 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val searchQuery = searchFieldState.text
     var noteToDelete by remember { mutableStateOf<String?>(null) }
 
+    val defNote1 = stringResource(R.string.default_note_1)
+    val defNote2 = stringResource(R.string.default_note_2)
+
     val quickNotes = remember {
         mutableStateListOf<String>().apply {
             val savedJson = prefs.getString("saved_notes_json", null)
@@ -265,8 +272,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     for (i in 0 until arr.length()) add(arr.getString(i))
                 } catch (_: Exception) {}
             } else {
-                add("Günlük planını kontrol et")
-                add("CyberLauncher hazır")
+                add(defNote1)
+                add(defNote2)
             }
         }
     }
@@ -277,8 +284,9 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         prefs.edit().putString("saved_notes_json", arr.toString()).apply()
     }
 
+    val idleBoostLabel = stringResource(R.string.ram_clean_idle)
     var freeRamPc by remember { mutableIntStateOf(getFreeRamPercent(context)) }
-    var boostStatus by remember { mutableStateOf("RAM TEMİZLE") }
+    var boostStatus by remember { mutableStateOf(idleBoostLabel) }
 
     var activeWidgetId by remember { mutableIntStateOf(prefs.getInt("saved_widget_id", -1)) }
     var pendingWidgetId by remember { mutableIntStateOf(-1) }
@@ -384,7 +392,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         val afterMb = getFreeRamMb(context)
         val freed = (afterMb - beforeMb).coerceAtLeast(18L)
         freeRamPc = getFreeRamPercent(context)
-        boostStatus = "+${freed} MB AÇILDI!"
+        boostStatus = context.getString(R.string.ram_freed_toast, freed.toInt())
     }
 
     fun triggerGesture(action: String) {
@@ -443,7 +451,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 } else if (dockPackages.size < 5) {
                     dockPackages.add(targetApp.packageName)
                 } else {
-                    Toast.makeText(context, "Dock en fazla 5 uygulama alabilir", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.getString(R.string.dock_max_toast), Toast.LENGTH_SHORT).show()
                 }
                 saveDock()
                 longPressedApp = null
@@ -459,7 +467,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     saveHiddenPackages()
                 }
                 longPressedApp = null
-                Toast.makeText(context, "${targetApp.name} gizlendi (Tasarımcı'dan geri açılabilir)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.app_hidden_toast, targetApp.name), Toast.LENGTH_SHORT).show()
             },
             onUninstallApp = {
                 val pkg = targetApp.packageName
@@ -474,7 +482,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             onDismissRequest = { showQuickNoteAppDialog = false },
             containerColor = cardBg,
             titleContentColor = textPrimary,
-            title = { Text("Varsayılan Not Uygulaması", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text(stringResource(R.string.dlg_note_app_title), fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 Column(modifier = Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
                     Row(
@@ -485,15 +493,15 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                             .border(1.dp, if (noteAppPkg == "ASK") accentColor else cardBorder, RoundedCornerShape(10.dp))
                             .clickable {
                                 noteAppPkg = "ASK"
-                                noteAppName = "Her Zaman Sor"
-                                prefs.edit().putString("note_app_pkg", "ASK").putString("note_app_name", "Her Zaman Sor").apply()
+                                noteAppName = ""
+                                prefs.edit().putString("note_app_pkg", "ASK").putString("note_app_name", "").apply()
                                 showQuickNoteAppDialog = false
                             }
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Her Zaman Sor (Uygulama Seç)", color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.always_ask_desc), color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         if (noteAppPkg == "ASK") Text("✓", color = accentColor, fontWeight = FontWeight.Bold)
                     }
 
@@ -523,7 +531,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             },
             confirmButton = {
                 TextButton(onClick = { showQuickNoteAppDialog = false }) {
-                    Text("Kapat", color = accentColor, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.btn_close), color = accentColor, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -534,16 +542,16 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             onDismissRequest = { showCityDialog = false },
             containerColor = cardBg,
             titleContentColor = textPrimary,
-            title = { Text("Hava Durumu Şehri Seç", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text(stringResource(R.string.dlg_city_title), fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 Column {
-                    Text("Konum izni olmadan hava durumunu görmek için şehir adını yazın:", fontSize = 12.sp, color = textMuted)
+                    Text(stringResource(R.string.dlg_city_desc), fontSize = 12.sp, color = textMuted)
                     Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
                         value = cityInput,
                         onValueChange = { cityInput = it },
                         singleLine = true,
-                        placeholder = { Text("Örn: İstanbul, Ankara, İzmir") },
+                        placeholder = { Text(stringResource(R.string.dlg_city_hint)) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = accentColor,
                             unfocusedBorderColor = cardBorder,
@@ -552,14 +560,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("İstanbul", "Ankara", "İzmir").forEach { quickCity ->
-                            TextButton(onClick = { cityInput = quickCity }) {
-                                Text(quickCity, color = accentColor, fontSize = 12.sp)
-                            }
-                        }
-                    }
                 }
             },
             confirmButton = {
@@ -572,10 +572,10 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                         }
                         showCityDialog = false
                     }
-                ) { Text("Kaydet", color = accentColor, fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.btn_save), color = accentColor, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { showCityDialog = false }) { Text("İptal", color = textMuted) }
+                TextButton(onClick = { showCityDialog = false }) { Text(stringResource(R.string.btn_cancel), color = textMuted) }
             }
         )
     }
@@ -586,18 +586,18 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             containerColor = cardBg,
             titleContentColor = textPrimary,
             textContentColor = textMuted,
-            title = { Text("Notu Sil", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-            text = { Text("\"${noteToDelete}\" notu silinsin mi?", fontSize = 13.sp, color = textPrimary) },
+            title = { Text(stringResource(R.string.dlg_del_note_title), fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = { Text(stringResource(R.string.dlg_del_note_msg, noteToDelete ?: ""), fontSize = 13.sp, color = textPrimary) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         noteToDelete?.let { quickNotes.remove(it); saveNotes() }
                         noteToDelete = null
                     }
-                ) { Text("Sil", color = Color(0xFFFDA4AF), fontWeight = FontWeight.Bold) }
+                ) { Text(stringResource(R.string.btn_delete), color = Color(0xFFFDA4AF), fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { noteToDelete = null }) { Text("Vazgeç", color = accentColor, fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { noteToDelete = null }) { Text(stringResource(R.string.btn_cancel), color = accentColor, fontWeight = FontWeight.Bold) }
             }
         )
     }
@@ -624,7 +624,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 "+" -> "%s = %.2f".format(clean, x + y)
                 "-" -> "%s = %.2f".format(clean, x - y)
                 "*" -> "%s = %.2f".format(clean, x * y)
-                "/" -> if (y != 0.0) "%s = %.2f".format(clean, x / y) else "Tanımsız"
+                "/" -> if (y != 0.0) "%s = %.2f".format(clean, x / y) else "∞"
                 else -> null
             }
         } else null
@@ -635,16 +635,18 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         if (
             searchQuery.isBlank() ||
             searchQuery.startsWith("not:", true) ||
+            searchQuery.startsWith("note:", true) ||
             searchQuery.startsWith("keep:", true) ||
             searchQuery.startsWith("gorev:", true) ||
-            searchQuery.startsWith("görev:", true)
+            searchQuery.startsWith("görev:", true) ||
+            searchQuery.startsWith("task:", true)
         ) visibleApps
         else visibleApps.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
 
     val appRows = remember(filteredApps, gridCols) { filteredApps.chunked(gridCols) }
     val currentTime = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
-    val currentDate = remember { SimpleDateFormat("dd MMM EEEE", Locale("tr", "TR")).format(Date()).uppercase() }
+    val currentDate = remember { SimpleDateFormat("dd MMM EEEE", Locale.getDefault()).format(Date()).uppercase(Locale.getDefault()) }
     val listState = rememberLazyListState()
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
@@ -659,8 +661,10 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
         if (editDockMode) editDockMode = false
     }
 
-    val shortTargetLabel = if (noteAppPkg == "ASK") "Uyg. Seç" else noteAppName.take(10)
+    val shortTargetLabel = if (noteAppPkg == "ASK" || noteAppName.isBlank()) stringResource(R.string.target_choose_app) else noteAppName.take(10)
     val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val defaultNoteCmd = if (isTurkish) "not: " else "note: "
+    val defaultTaskCmd = if (isTurkish) "gorev: " else "task: "
 
     LazyColumn(
         state = listState,
@@ -773,15 +777,13 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     keyboardController?.hide()
                 },
                 onQuickNoteChipClick = {
-                    val txt = "not: "
-                    searchFieldState = TextFieldValue(text = txt, selection = TextRange(txt.length))
+                    searchFieldState = TextFieldValue(text = defaultNoteCmd, selection = TextRange(defaultNoteCmd.length))
                     try { searchFocusRequester.requestFocus() } catch (_: Exception) {}
                     keyboardController?.show()
                     coroutineScope.launch { listState.animateScrollToItem(if (showDock) 3 else 2) }
                 },
                 onQuickTaskChipClick = {
-                    val txt = "gorev: "
-                    searchFieldState = TextFieldValue(text = txt, selection = TextRange(txt.length))
+                    searchFieldState = TextFieldValue(text = defaultTaskCmd, selection = TextRange(defaultTaskCmd.length))
                     try { searchFocusRequester.requestFocus() } catch (_: Exception) {}
                     keyboardController?.show()
                     coroutineScope.launch { listState.animateScrollToItem(if (showDock) 3 else 2) }
@@ -862,7 +864,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
-                        Text(text = "SIK KULLANILANLAR", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                        Text(text = stringResource(R.string.frequent_apps_title), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accentColor)
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -906,12 +908,12 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (editDockMode) "FAVORİLERE EKLEMEK İÇİN UYGULAMAYA DOKUN" else "UYGULAMA BULUTU",
+                    text = if (editDockMode) stringResource(R.string.app_cloud_edit_hint) else stringResource(R.string.app_cloud_title),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = accentColor
                 )
-                Text(text = "Seçenekler: Basılı tut", fontSize = 10.sp, color = textMuted)
+                Text(text = stringResource(R.string.app_cloud_options_hint), fontSize = 10.sp, color = textMuted)
             }
             Spacer(modifier = Modifier.height(8.dp))
         }

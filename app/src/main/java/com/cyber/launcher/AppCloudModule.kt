@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -118,7 +119,12 @@ fun AppLongPressDialog(
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(if (inDock) "Hızlı Erişimden (Dock) Çıkar" else "Hızlı Erişime (Dock) Ekle", color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = if (inDock) stringResource(R.string.dlg_dock_remove) else stringResource(R.string.dlg_dock_add),
+                        color = textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                     Text(if (inDock) "−" else "+", color = accentColor, fontWeight = FontWeight.Bold)
                 }
 
@@ -131,7 +137,7 @@ fun AppLongPressDialog(
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Uygulama Bilgisi & Ayarlar", color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.dlg_app_info), color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Text("⚙", color = accentColor)
                 }
 
@@ -145,7 +151,7 @@ fun AppLongPressDialog(
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Listeden Gizle", color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.dlg_hide_app), color = textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         Text("👁‍🗨", color = textMuted)
                     }
 
@@ -158,7 +164,7 @@ fun AppLongPressDialog(
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Uygulamayı Kaldır", color = Color(0xFFFDA4AF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.dlg_uninstall_app), color = Color(0xFFFDA4AF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Text("🗑", color = Color(0xFFFDA4AF))
                     }
                 }
@@ -166,7 +172,7 @@ fun AppLongPressDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Kapat", color = accentColor, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.btn_close), color = accentColor, fontWeight = FontWeight.Bold)
             }
         }
     )

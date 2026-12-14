@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,11 +41,11 @@ fun WidgetHostCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "WIDGET ALANI", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                Text(text = stringResource(R.string.widget_area), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (activeWidgetId != -1) {
                         Text(
-                            text = "KALDIR",
+                            text = stringResource(R.string.btn_widget_remove),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFFDA4AF),
@@ -52,7 +53,7 @@ fun WidgetHostCard(
                         )
                     }
                     Text(
-                        text = "+ WİDGET EKLE",
+                        text = stringResource(R.string.btn_widget_add),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
@@ -75,7 +76,7 @@ fun WidgetHostCard(
                 )
             } else {
                 Text(
-                    text = "Google Takvim, Saat, Hava Durumu veya Spotify widget'ı eklemek için sağ üstteki '+ WİDGET EKLE' yazısına dokun.",
+                    text = stringResource(R.string.widget_empty_desc),
                     fontSize = 12.sp,
                     color = textMuted
                 )
@@ -109,17 +110,17 @@ fun QuickNotesCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "HIZLI NOTLAR", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                Text(text = stringResource(R.string.notes_title), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accentColor)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "VARSAYILAN: ${shortTargetLabel.uppercase()}",
+                        text = stringResource(R.string.notes_default_prefix, shortTargetLabel.uppercase()),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = textMuted,
                         modifier = Modifier.clickable { onChangeTargetClick() }
                     )
                     Text(
-                        text = "AÇ ↗",
+                        text = stringResource(R.string.btn_open_ext),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = accentColor,
@@ -129,7 +130,7 @@ fun QuickNotesCard(
             }
             Spacer(modifier = Modifier.height(8.dp))
             if (notes.isEmpty()) {
-                Text(text = "Not yok. Yukarıya 'not: ...' yazarak ekle.", fontSize = 12.sp, color = textMuted)
+                Text(text = stringResource(R.string.notes_empty), fontSize = 12.sp, color = textMuted)
             } else {
                 notes.forEach { note ->
                     Row(

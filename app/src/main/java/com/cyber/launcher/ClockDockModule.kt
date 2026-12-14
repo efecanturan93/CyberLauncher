@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,7 +57,13 @@ fun ClockSystemCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = currentTime, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, color = textPrimary)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(text = "PİL %$batteryLevel • BOŞ RAM %$freeRamPc", fontSize = 12.sp, color = accentColor, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Text(
+                    text = stringResource(R.string.bat_ram_status, batteryLevel, freeRamPc),
+                    fontSize = 12.sp,
+                    color = accentColor,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
                 Text(text = boostStatus, fontSize = 10.sp, color = textMuted, fontFamily = FontFamily.Monospace)
             }
             Box(
@@ -104,13 +111,13 @@ fun DockCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (editDockMode) "AŞAĞIDAN EN FAZLA 5 UYGULAMA SEÇ" else "HIZLI ERİŞİM (DOCK)",
+                    text = if (editDockMode) stringResource(R.string.dock_edit_hint) else stringResource(R.string.dock_title),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = accentColor
                 )
                 Text(
-                    text = if (editDockMode) "BİTTİ ✓" else "DÜZENLE",
+                    text = if (editDockMode) stringResource(R.string.btn_done) else stringResource(R.string.btn_edit),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (editDockMode) Color(0xFF86EFAC) else textMuted,
@@ -144,7 +151,7 @@ fun DockCard(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (editDockMode) "Çıkar" else app.name,
+                            text = if (editDockMode) stringResource(R.string.btn_remove) else app.name,
                             fontSize = 10.sp,
                             color = if (editDockMode) Color(0xFFFDA4AF) else textPrimary,
                             maxLines = 1,

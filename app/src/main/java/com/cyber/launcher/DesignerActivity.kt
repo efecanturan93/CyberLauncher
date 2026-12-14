@@ -29,11 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 fun isDefaultLauncher(context: Context): Boolean {
     val intent = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
@@ -104,7 +106,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
 
     fun requestDefaultLauncher() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = context.getSystemService(RoleManager::class.java)
+            val roleManager = context.getSystemService(RoleManager.javaClass)
             if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME) && !roleManager.isRoleHeld(RoleManager.ROLE_HOME)) {
                 roleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
                 return
@@ -120,12 +122,15 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
         }
     }
 
+    val defaultCity = if (Locale.getDefault().language == "tr") "İzmir" else "London"
     var selectedTheme by remember { mutableStateOf(prefs.getString("theme_id", "SKY") ?: "SKY") }
     var weatherMode by remember { mutableStateOf(prefs.getString("weather_mode", "AUTO") ?: "AUTO") }
-    var customCity by remember { mutableStateOf(prefs.getString("weather_city", "İzmir") ?: "İzmir") }
+    var customCity by remember { mutableStateOf(prefs.getString("weather_city", defaultCity) ?: defaultCity) }
 
     var noteAppPkg by remember { mutableStateOf(prefs.getString("note_app_pkg", "ASK") ?: "ASK") }
-    var noteAppName by remember { mutableStateOf(prefs.getString("note_app_name", "Her Zaman Sor") ?: "Her Zaman Sor") }
+    var noteAppName by remember { mutableStateOf(prefs.getString("note_app_name", "") ?: "") }
+    val resolvedNoteAppName = if (noteAppPkg == "ASK" || noteAppName.isBlank()) stringResource(R.string.always_ask) else noteAppName
+
     var showNoteAppPicker by remember { mutableStateOf(false) }
     val shareableApps = remember { getAvailableNoteApps(context) }
 
@@ -166,7 +171,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
             onDismissRequest = { showNoteAppPicker = false },
             containerColor = cardBg,
             titleContentColor = Color(0xFFF1F5F9),
-            title = { Text("Varsayılan Not Uygulaması Seç", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text(stringResource(R.string.dlg_note_app_title), fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 Column(modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     Row(
@@ -177,10 +182,10 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                             .border(1.dp, if (noteAppPkg == "ASK") previewAccent else cardBorder, RoundedCornerShape(10.dp))
                             .clickable {
                                 noteAppPkg = "ASK"
-                                noteAppName = "Her Zaman Sor"
+                                noteAppName = ""
                                 savePref {
                                     putString("note_app_pkg", "ASK")
-                                    putString("note_app_name", "Her Zaman Sor")
+                                    putString("note_app_name", "")
                                 }
                                 showNoteAppPicker = false
                             }
@@ -188,7 +193,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Her Zaman Sor (Uygulama Listesi)", color = Color(0xFFF1F5F9), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.always_ask_desc), color = Color(0xFFF1F5F9), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         if (noteAppPkg == "ASK") Text("✓", color = previewAccent, fontWeight = FontWeight.Bold)
                     }
 
@@ -228,7 +233,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = { showNoteAppPicker = false }) {
-                    Text("Kapat", color = previewAccent, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.btn_close), color = previewAccent, fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -248,16 +253,16 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(text = "CYBERLAUNCHER", fontSize = 11.sp, color = previewAccent, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                Text(text = "Tasarımcı & Kontrol Merkezi", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F5F9))
+                Text(text = stringResource(R.string.designer_subtitle), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F5F9))
             }
             Button(
                 onClick = onApplyAndGoHome,
                 colors = ButtonDefaults.buttonColors(containerColor = previewAccent, contentColor = Color(0xFF0F172A)),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Ana Ekrana Dön", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.btn_back_home), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -277,10 +282,10 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "Varsayılan Ana Ekran Olarak Ayarla", color = previewAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text(text = "Home tuşuna bastığında CyberLauncher açılsın.", color = Color(0xFFF1F5F9), fontSize = 11.sp)
+                        Text(text = stringResource(R.string.set_default_title), color = previewAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(text = stringResource(R.string.set_default_desc), color = Color(0xFFF1F5F9), fontSize = 11.sp)
                     }
-                    Text(text = "AYARLA >", color = previewAccent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(text = stringResource(R.string.btn_set_arrow), color = previewAccent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -293,14 +298,14 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
             modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "1. PASTEL TEMA & RENK PALETİ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Text(text = stringResource(R.string.sec_theme), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
                 Spacer(modifier = Modifier.height(10.dp))
 
                 val themes = listOf(
-                    Triple("SKY", "Pastel Gökyüzü (Buz Mavisi)", Color(0xFF93C5FD)),
-                    Triple("MINT", "Pastel Nane & Adaçayı", Color(0xFF86EFAC)),
-                    Triple("LAVENDER", "Pastel Lavanta (Yumuşak Mor)", Color(0xFFD8B4FE)),
-                    Triple("PEACH", "Pastel Şeftali & Kum", Color(0xFFFDBA74))
+                    Triple("SKY", stringResource(R.string.theme_sky), Color(0xFF93C5FD)),
+                    Triple("MINT", stringResource(R.string.theme_mint), Color(0xFF86EFAC)),
+                    Triple("LAVENDER", stringResource(R.string.theme_lavender), Color(0xFFD8B4FE)),
+                    Triple("PEACH", stringResource(R.string.theme_peach), Color(0xFFFDBA74))
                 )
 
                 themes.forEach { (id, label, color) ->
@@ -324,7 +329,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(text = label, color = Color(0xFFF1F5F9), fontSize = 13.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
                         }
-                        if (isSelected) Text(text = "AKTİF ✓", color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        if (isSelected) Text(text = stringResource(R.string.status_active), color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -338,11 +343,11 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
             modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "2. HAVA DURUMU KONUMU", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Text(text = stringResource(R.string.sec_weather), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("AUTO" to "Otomatik (GPS)", "MANUAL" to "Sabit Şehir Seç").forEach { (key, label) ->
+                    listOf("AUTO" to stringResource(R.string.weather_auto), "MANUAL" to stringResource(R.string.weather_manual)).forEach { (key, label) ->
                         val isSel = weatherMode == key
                         Box(
                             modifier = Modifier
@@ -369,7 +374,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                             customCity = it
                             savePref { putString("weather_city", it.trim()) }
                         },
-                        label = { Text("Şehir Adı (Örn: İstanbul, Ankara, İzmir)", fontSize = 11.sp) },
+                        label = { Text(stringResource(R.string.city_input_label), fontSize = 11.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -380,23 +385,6 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("İstanbul", "Ankara", "İzmir", "Antalya").forEach { city ->
-                            Box(
-                                modifier = Modifier
-                                    .background(if (customCity.equals(city, true)) previewAccent.copy(alpha = 0.2f) else Color.Transparent, RoundedCornerShape(8.dp))
-                                    .border(1.dp, if (customCity.equals(city, true)) previewAccent else Color(0xFF475569), RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        customCity = city
-                                        savePref { putString("weather_city", city) }
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                            ) {
-                                Text(text = city, color = Color(0xFFF1F5F9), fontSize = 11.sp)
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -417,17 +405,12 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "3. VARSAYILAN NOT UYGULAMASI", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                    Text(text = stringResource(R.string.sec_note_app), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = noteAppName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
-                    Text(text = "Notları aktarırken kullanılacak hedef uygulama", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                    Text(text = resolvedNoteAppName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
+                    Text(text = stringResource(R.string.note_app_sub), fontSize = 11.sp, color = Color(0xFF94A3B8))
                 }
-                Text(
-                    text = "DEĞİŞTİR >",
-                    color = previewAccent,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text(text = stringResource(R.string.btn_change_arrow), color = previewAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -439,12 +422,12 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
             modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "4. PARMAK HAREKETLERİ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Text(text = stringResource(R.string.sec_gestures), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
                 Spacer(modifier = Modifier.height(10.dp))
 
                 GestureSelectorRow(
-                    title = "Çift Dokunma (Saat Kartı / Boş Alan)",
-                    options = listOf("BOOST" to "RAM Boost", "NOTIF" to "Bildirim", "NONE" to "Kapalı"),
+                    title = stringResource(R.string.gest_double),
+                    options = listOf("BOOST" to stringResource(R.string.opt_ram_boost), "NOTIF" to stringResource(R.string.opt_notif), "NONE" to stringResource(R.string.opt_off)),
                     selected = doubleTapAction,
                     accent = previewAccent,
                     onSelect = { doubleTapAction = it; savePref { putString("gesture_double", it) } }
@@ -452,8 +435,8 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                 Spacer(modifier = Modifier.height(10.dp))
 
                 GestureSelectorRow(
-                    title = "Aşağı Kaydır (En Üstte)",
-                    options = listOf("NOTIF" to "Bildirim Paneli", "NONE" to "Kapalı"),
+                    title = stringResource(R.string.gest_down),
+                    options = listOf("NOTIF" to stringResource(R.string.opt_notif_panel), "NONE" to stringResource(R.string.opt_off)),
                     selected = swipeDownAction,
                     accent = previewAccent,
                     onSelect = { swipeDownAction = it; savePref { putString("gesture_down", it) } }
@@ -461,8 +444,8 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                 Spacer(modifier = Modifier.height(10.dp))
 
                 GestureSelectorRow(
-                    title = "Sağa Kaydır",
-                    options = listOf("CAMERA" to "Kamera", "BOOST" to "RAM Boost", "NONE" to "Kapalı"),
+                    title = stringResource(R.string.gest_right),
+                    options = listOf("CAMERA" to stringResource(R.string.opt_camera), "BOOST" to stringResource(R.string.opt_ram_boost), "NONE" to stringResource(R.string.opt_off)),
                     selected = swipeRightAction,
                     accent = previewAccent,
                     onSelect = { swipeRightAction = it; savePref { putString("gesture_right", it) } }
@@ -470,8 +453,8 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                 Spacer(modifier = Modifier.height(10.dp))
 
                 GestureSelectorRow(
-                    title = "Sola Kaydır",
-                    options = listOf("CAMERA" to "Kamera", "BOOST" to "RAM Boost", "NONE" to "Kapalı"),
+                    title = stringResource(R.string.gest_left),
+                    options = listOf("CAMERA" to stringResource(R.string.opt_camera), "BOOST" to stringResource(R.string.opt_ram_boost), "NONE" to stringResource(R.string.opt_off)),
                     selected = swipeLeftAction,
                     accent = previewAccent,
                     onSelect = { swipeLeftAction = it; savePref { putString("gesture_left", it) } }
@@ -487,19 +470,19 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
             modifier = Modifier.fillMaxWidth().border(1.dp, cardBorder, RoundedCornerShape(16.dp))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                Text(text = "5. ANA EKRAN MODÜLLERİ & DÜZEN", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
+                Text(text = stringResource(R.string.sec_modules), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = previewAccent)
                 Spacer(modifier = Modifier.height(8.dp))
 
-                ModuleSwitchRow("Hızlı Erişim Çubuğu (Dock)", showDock, previewAccent) {
+                ModuleSwitchRow(stringResource(R.string.mod_dock_label), showDock, previewAccent) {
                     showDock = it; savePref { putBoolean("mod_dock", it) }
                 }
-                ModuleSwitchRow("Sık Kullanılanlar Şeridi", showFrequent, previewAccent) {
+                ModuleSwitchRow(stringResource(R.string.mod_freq_label), showFrequent, previewAccent) {
                     showFrequent = it; savePref { putBoolean("mod_frequent", it) }
                 }
-                ModuleSwitchRow("Android Widget Alanı", showWidget, previewAccent) {
+                ModuleSwitchRow(stringResource(R.string.mod_widget_label), showWidget, previewAccent) {
                     showWidget = it; savePref { putBoolean("mod_widget", it) }
                 }
-                ModuleSwitchRow("Hızlı Notlar Kartı", showNotes, previewAccent) {
+                ModuleSwitchRow(stringResource(R.string.mod_notes_label), showNotes, previewAccent) {
                     showNotes = it; savePref { putBoolean("mod_notes", it) }
                 }
 
@@ -509,7 +492,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = "Uygulama Listesi Sütun Sayısı", color = Color(0xFFF1F5F9), fontSize = 13.sp)
+                    Text(text = stringResource(R.string.grid_cols_label), color = Color(0xFFF1F5F9), fontSize = 13.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(2, 3).forEach { cols ->
                             Box(
@@ -519,7 +502,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                                     .clickable { gridColumns = cols; savePref { putInt("grid_cols", cols) } }
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Text(text = "$cols Sütun", color = if (gridColumns == cols) Color(0xFF0F172A) else Color(0xFFF1F5F9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(text = stringResource(R.string.cols_count, cols), color = if (gridColumns == cols) Color(0xFF0F172A) else Color(0xFFF1F5F9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -536,7 +519,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Gizlenen Uygulamaları Geri Göster ($hiddenCount)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.btn_restore_hidden, hiddenCount), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -550,7 +533,7 @@ fun DesignerStudioScreen(onApplyAndGoHome: () -> Unit) {
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().border(1.dp, previewAccent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
         ) {
-            Text("Sistem Varsayılan Ana Ekran Ayarını Aç", fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 6.dp))
+            Text(stringResource(R.string.btn_system_home), fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 6.dp))
         }
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,14 +41,16 @@ fun SearchActionSection(
     onSendNoteClick: (String) -> Unit
 ) {
     val searchQuery = searchFieldState.text
+    val isNoteCmd = searchQuery.startsWith("not:", true) || searchQuery.startsWith("note:", true)
+    val isTaskCmd = searchQuery.startsWith("gorev:", true) || searchQuery.startsWith("görev:", true) || searchQuery.startsWith("task:", true)
 
     OutlinedTextField(
         value = searchFieldState,
         onValueChange = onValueChange,
         placeholder = {
             Column {
-                Text("Uygulama ara veya hesapla (Örn: 24*15)", color = textMuted, fontSize = 12.sp)
-                Text("Not için: not: ...  |  Görev için: gorev: ...", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.search_hint_line1), color = textMuted, fontSize = 12.sp)
+                Text(stringResource(R.string.search_hint_line2), color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
         },
         singleLine = false,
@@ -90,7 +93,7 @@ fun SearchActionSection(
                 .clickable { onQuickNoteChipClick() }
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            Text(text = "+ Not", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(text = stringResource(R.string.chip_note), color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
 
         Box(
@@ -100,7 +103,7 @@ fun SearchActionSection(
                 .clickable { onQuickTaskChipClick() }
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            Text(text = "✓ Google Görev", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(text = stringResource(R.string.chip_task), color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
     }
 
@@ -111,32 +114,37 @@ fun SearchActionSection(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(text = "HESAP SONUCU: $mathResult", color = accentColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
+            Text(
+                text = stringResource(R.string.calc_result, mathResult),
+                color = accentColor,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(12.dp)
+            )
         }
     }
 
-    if ((searchQuery.startsWith("gorev:", ignoreCase = true) || searchQuery.startsWith("görev:", ignoreCase = true)) && searchQuery.length > 6) {
+    if (isTaskCmd && searchQuery.substringAfter(":").trim().isNotEmpty()) {
         Spacer(modifier = Modifier.height(8.dp))
         Button(
             onClick = { onSendTaskClick(searchQuery.substringAfter(":").trim()) },
             colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Google Görevler'e Ekle ↗", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(stringResource(R.string.btn_add_google_tasks), fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
     }
 
-    if (searchQuery.startsWith("not:", ignoreCase = true) && searchQuery.length > 4) {
+    if (isNoteCmd && searchQuery.substringAfter(":").trim().isNotEmpty()) {
         Spacer(modifier = Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = { onPinNoteClick(searchQuery.substring(4).trim()) },
+                onClick = { onPinNoteClick(searchQuery.substringAfter(":").trim()) },
                 colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
                 modifier = Modifier.weight(1f)
-            ) { Text("+ Ekrana Sabitle", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+            ) { Text(stringResource(R.string.btn_pin_home), fontWeight = FontWeight.Bold, fontSize = 12.sp) }
 
             Button(
-                onClick = { onSendNoteClick(searchQuery.substring(4).trim()) },
+                onClick = { onSendNoteClick(searchQuery.substringAfter(":").trim()) },
                 colors = ButtonDefaults.buttonColors(containerColor = cardBg, contentColor = accentColor),
                 modifier = Modifier.weight(1f).border(1.dp, accentColor, RoundedCornerShape(20.dp))
             ) { Text("$shortTargetLabel ↗", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -149,6 +157,6 @@ fun SearchActionSection(
             onClick = { onSendNoteClick(searchQuery.substring(5).trim()) },
             colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Not Uygulamasına Gönder ↗", fontWeight = FontWeight.Bold) }
+        ) { Text(stringResource(R.string.btn_send_note_app), fontWeight = FontWeight.Bold) }
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,30 +27,34 @@ import org.json.JSONObject
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Calendar
+import java.util.Locale
 
-fun weatherCodeToTurkish(code: Int): String {
-    return when (code) {
-        0 -> "Açık"
-        1, 2 -> "Az Bulutlu"
-        3 -> "Çok Bulutlu"
-        45, 48 -> "Sisli"
-        51, 53, 55, 56, 57 -> "Çiseleme"
-        61, 63, 65, 66, 67 -> "Yağmurlu"
-        71, 73, 75, 77 -> "Kar Yağışlı"
-        80, 81, 82 -> "Sağanak Yağış"
-        95, 96, 99 -> "Fırtına"
-        else -> "Parçalı Bulutlu"
+fun weatherCodeToLocalized(context: Context, code: Int): String {
+    val resId = when (code) {
+        0 -> R.string.w_clear
+        1, 2 -> R.string.w_partly_cloudy
+        3 -> R.string.w_overcast
+        45, 48 -> R.string.w_fog
+        51, 53, 55, 56, 57 -> R.string.w_drizzle
+        61, 63, 65, 66, 67 -> R.string.w_rain
+        71, 73, 75, 77 -> R.string.w_snow
+        80, 81, 82 -> R.string.w_showers
+        95, 96, 99 -> R.string.w_storm
+        else -> R.string.w_partly_cloudy
     }
+    return context.getString(resId)
 }
 
 @SuppressLint("MissingPermission")
 suspend fun fetchWeatherInfo(context: Context): WeatherState = withContext(Dispatchers.IO) {
     val prefs = context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE)
     val weatherMode = prefs.getString("weather_mode", "AUTO") ?: "AUTO"
-    val savedCity = prefs.getString("weather_city", "İzmir") ?: "İzmir"
+    val defaultCity = if (Locale.getDefault().language == "tr") "İzmir" else "London"
+    val savedCity = prefs.getString("weather_city", defaultCity) ?: defaultCity
+    val langCode = Locale.getDefault().language.ifBlank { "en" }
 
-    var lat = 38.4237
-    var lon = 27.1428
+    var lat = if (langCode == "tr") 38.4237 else 51.5074
+    var lon = if (langCode == "tr") 27.1428 else -0.1278
     var resolvedCity = savedCity
 
     var usedGps = false
@@ -63,7 +68,7 @@ suspend fun fetchWeatherInfo(context: Context): WeatherState = withContext(Dispa
                 if (loc != null) {
                     lat = loc.latitude
                     lon = loc.longitude
-                    resolvedCity = "Konum"
+                    resolvedCity = context.getString(R.string.weather_location)
                     usedGps = true
                 }
             }
@@ -73,7 +78,7 @@ suspend fun fetchWeatherInfo(context: Context): WeatherState = withContext(Dispa
     if (!usedGps && savedCity.isNotBlank()) {
         try {
             val encoded = URLEncoder.encode(savedCity, "UTF-8")
-            val geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=tr&format=json"
+            val geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=$langCode&format=json"
             val geoJson = JSONObject(URL(geoUrl).readText())
             val results = geoJson.optJSONArray("results")
             if (results != null && results.length() > 0) {
@@ -99,15 +104,19 @@ suspend fun fetchWeatherInfo(context: Context): WeatherState = withContext(Dispa
         val hourIdx = Calendar.getInstance().get(Calendar.HOUR_OF_DAY).coerceIn(0, probs.length() - 1)
         val rainProb = probs.optInt(hourIdx, 0)
 
-        val rainLabel = if (precipMm > 0.0) "Yağış: %$rainProb (${precipMm}mm)" else "Yağmur: %$rainProb"
+        val rainLabel = if (precipMm > 0.0) {
+            context.getString(R.string.weather_rain_mm, rainProb, precipMm.toString())
+        } else {
+            context.getString(R.string.weather_rain_prob, rainProb)
+        }
         WeatherState(
             cityLabel = resolvedCity,
             tempText = "${temp}°C",
-            condition = weatherCodeToTurkish(code),
+            condition = weatherCodeToLocalized(context, code),
             rainInfo = rainLabel
         )
     } catch (_: Exception) {
-        WeatherState(cityLabel = resolvedCity, tempText = "--°C", condition = "Çevrimdışı", rainInfo = "Yağmur: --%")
+        WeatherState(cityLabel = resolvedCity, tempText = "--°C", condition = context.getString(R.string.weather_offline), rainInfo = "")
     }
 }
 
@@ -123,6 +132,9 @@ fun WeatherHeaderCard(
     textMuted: Color,
     onClick: () -> Unit
 ) {
+    val condText = weather.condition.ifBlank { stringResource(R.string.weather_loading) }
+    val summary = if (weather.rainInfo.isNotBlank()) "${weather.tempText} • $condText • ${weather.rainInfo}" else "${weather.tempText} • $condText"
+
     Card(
         colors = CardDefaults.cardColors(containerColor = cardBg),
         shape = RoundedCornerShape(14.dp),
@@ -146,7 +158,7 @@ fun WeatherHeaderCard(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${weather.tempText} • ${weather.condition} • ${weather.rainInfo}",
+                    text = summary,
                     color = textPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -155,7 +167,7 @@ fun WeatherHeaderCard(
                 )
             }
             Text(
-                text = "$appCount UYG.",
+                text = stringResource(R.string.apps_count, appCount),
                 color = textMuted,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
