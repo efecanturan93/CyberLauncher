@@ -65,8 +65,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -191,7 +193,13 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
     LaunchedEffect(appReloadSignal) {
         if (installedApps.isEmpty() || appReloadSignal > 0) {
-            installedApps = loadInstalledAppsAsync(context)
+            val loaded = withContext(Dispatchers.IO) {
+                loadInstalledAppsAsync(context)
+            }
+            if (loaded.isNotEmpty()) {
+                AppCache.cachedApps = loaded
+                installedApps = loaded
+            }
         }
     }
 
@@ -226,8 +234,12 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     LaunchedEffect(weatherRefreshTrigger) {
         val now = System.currentTimeMillis()
         if (now - lastWeatherFetchMs > 15 * 60 * 1000L || weather.tempText == "--°C") {
-            weather = fetchWeatherInfo(context)
-            lastWeatherFetchMs = now
+            delay(500L)
+            val fetched = withContext(Dispatchers.IO) {
+                fetchWeatherInfo(context)
+            }
+            weather = fetched
+            lastWeatherFetchMs = System.currentTimeMillis()
         }
     }
 
