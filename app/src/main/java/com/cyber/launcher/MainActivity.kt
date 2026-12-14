@@ -227,6 +227,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                refreshClockNow()
                 focusManager.clearFocus(force = true)
                 keyboardController?.hide()
                 themeId = prefs.getString("theme_id", "SKY") ?: "SKY"
@@ -664,7 +665,38 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     }
 
     val appRows = remember(filteredApps, gridCols) { filteredApps.chunked(gridCols) }
-    val currentTime = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
+    var currentTime by remember {
+        mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+    }
+    fun refreshClockNow() {
+        currentTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            refreshClockNow()
+            delay(15_000L)
+        }
+    }
+    DisposableEffect(context) {
+        val tickReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                refreshClockNow()
+            }
+        }
+        val tickFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(tickReceiver, tickFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(tickReceiver, tickFilter)
+        }
+        onDispose {
+            try { context.unregisterReceiver(tickReceiver) } catch (_: Exception) {}
+        }
+    }
     val currentDate = remember { SimpleDateFormat("dd MMM EEEE", Locale.getDefault()).format(Date()).uppercase(Locale.getDefault()) }
     val listState = rememberLazyListState()
 
