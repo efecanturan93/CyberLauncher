@@ -47,6 +47,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -56,8 +58,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,7 +89,6 @@ data class WeatherState(
     val rainInfo: String = "Yağmur: --%"
 )
 
-// Uygulama listesini bellekte tutarak ana ekrana her geciste tekrar yuklenmesini onler
 object AppCache {
     var cachedApps: List<AppInfo> = emptyList()
 }
@@ -209,6 +210,31 @@ fun sendTextToSelectedNoteApp(context: Context, noteText: String) {
     }
 }
 
+fun sendToGoogleTasks(context: Context, taskText: String) {
+    val tasksPkg = "com.google.android.apps.tasks"
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        setPackage(tasksPkg)
+        putExtra(Intent.EXTRA_SUBJECT, taskText)
+        putExtra(Intent.EXTRA_TEXT, taskText)
+    }
+    try {
+        context.startActivity(sendIntent)
+    } catch (_: Exception) {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(tasksPkg)
+        if (launchIntent != null) {
+            context.startActivity(launchIntent)
+        } else {
+            Toast.makeText(context, "Google Görevler yüklü değil, genel paylaşım açılıyor", Toast.LENGTH_SHORT).show()
+            val fallback = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, taskText)
+            }
+            try { context.startActivity(Intent.createChooser(fallback, "Görev Uygulaması Seç")) } catch (_: Exception) {}
+        }
+    }
+}
+
 fun openSelectedNoteApp(context: Context) {
     val prefs = context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE)
     val targetPkg = prefs.getString("note_app_pkg", "ASK") ?: "ASK"
@@ -314,6 +340,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     val lifecycleOwner = LocalLifecycleOwner.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
     val prefs = remember { context.getSharedPreferences("cyber_prefs", Context.MODE_PRIVATE) }
 
     var themeId by remember { mutableStateOf(prefs.getString("theme_id", "SKY") ?: "SKY") }
@@ -323,7 +350,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var gestureDown by remember { mutableStateOf(prefs.getString("gesture_down", "NOTIF") ?: "NOTIF") }
     var gestureRight by remember { mutableStateOf(prefs.getString("gesture_right", "CAMERA") ?: "CAMERA") }
     var gestureLeft by remember { mutableStateOf(prefs.getString("gesture_left", "NONE") ?: "NONE") }
-    var gestureDouble by remember { mutableStateOf(prefs.getString("gesture_double", "LOCK") ?: "LOCK") }
+    var gestureDouble by remember { mutableStateOf(prefs.getString("gesture_double", "BOOST") ?: "BOOST") }
     var showDock by remember { mutableStateOf(prefs.getBoolean("mod_dock", true)) }
     var showWidget by remember { mutableStateOf(prefs.getBoolean("mod_widget", true)) }
     var showNotes by remember { mutableStateOf(prefs.getBoolean("mod_notes", true)) }
@@ -333,7 +360,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
     var appReloadSignal by remember { mutableIntStateOf(0) }
     var longPressedApp by remember { mutableStateOf<AppInfo?>(null) }
 
-    // Uygulama yukleme/kaldirma olaylarini dinle (Sadece gerekince liste yenilenir)
     DisposableEffect(context) {
         val pkgReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -403,14 +429,13 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
             if (event == Lifecycle.Event.ON_RESUME) {
                 focusManager.clearFocus(force = true)
                 keyboardController?.hide()
-                // Yalnizca hafif tercihleri oku; uygulama listesini veya ikonu yeniden yukleme!
                 themeId = prefs.getString("theme_id", "SKY") ?: "SKY"
                 noteAppPkg = prefs.getString("note_app_pkg", "ASK") ?: "ASK"
                 noteAppName = prefs.getString("note_app_name", "Her Zaman Sor") ?: "Her Zaman Sor"
                 gestureDown = prefs.getString("gesture_down", "NOTIF") ?: "NOTIF"
                 gestureRight = prefs.getString("gesture_right", "CAMERA") ?: "CAMERA"
                 gestureLeft = prefs.getString("gesture_left", "NONE") ?: "NONE"
-                gestureDouble = prefs.getString("gesture_double", "LOCK") ?: "LOCK"
+                gestureDouble = prefs.getString("gesture_double", "BOOST") ?: "BOOST"
                 showDock = prefs.getBoolean("mod_dock", true)
                 showWidget = prefs.getBoolean("mod_widget", true)
                 showNotes = prefs.getBoolean("mod_notes", true)
@@ -424,7 +449,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     hiddenPackages.addAll(newHidden)
                 }
 
-                // Hava durumunu yalnizca 15 dakikada bir yenile
                 if (System.currentTimeMillis() - lastWeatherFetchMs > 15 * 60 * 1000L) {
                     weatherRefreshTrigger++
                 }
@@ -567,7 +591,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 try { context.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) } catch (_: Exception) {}
             }
             "BOOST" -> performRamBoost()
-            "LOCK" -> CyberLockService.lockScreen(context)
         }
     }
 
@@ -882,7 +905,13 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
     val filteredApps = remember(searchQuery, installedApps, hiddenPackages.size) {
         val visibleApps = installedApps.filter { !hiddenPackages.contains(it.packageName) }
-        if (searchQuery.isBlank() || searchQuery.startsWith("not:", true) || searchQuery.startsWith("keep:", true)) visibleApps
+        if (
+            searchQuery.isBlank() ||
+            searchQuery.startsWith("not:", true) ||
+            searchQuery.startsWith("keep:", true) ||
+            searchQuery.startsWith("gorev:", true) ||
+            searchQuery.startsWith("görev:", true)
+        ) visibleApps
         else visibleApps.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
 
@@ -910,7 +939,6 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
 
     val shortTargetLabel = if (noteAppPkg == "ASK") "Uyg. Seç" else noteAppName.take(10)
 
-    // LazyColumn: Yalnizca ekranda gorunen satirlari cizerek ana ekrana gecisleri 60/120 FPS yapar
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(16.dp),
@@ -1118,7 +1146,7 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                 placeholder = {
                     Column {
                         Text("Uygulama ara veya hesapla (Örn: 24*15)", color = textMuted, fontSize = 12.sp)
-                        Text("Not eklemek için: not: mesajın...", color = accentColor.copy(alpha = 0.85f), fontSize = 11.sp)
+                        Text("Not için: not: ...  |  Görev için: gorev: ...", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
                 },
                 singleLine = false,
@@ -1132,7 +1160,11 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                                 .padding(end = 6.dp)
                                 .size(26.dp)
                                 .background(cardBorder, CircleShape)
-                                .clickable { searchQuery = ""; focusManager.clearFocus(force = true); keyboardController?.hide() }
+                                .clickable {
+                                    searchQuery = ""
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                }
                         ) {
                             Text(
                                 text = "✕",
@@ -1150,13 +1182,65 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     focusedTextColor = textPrimary,
                     unfocusedTextColor = textPrimary
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester)
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .background(cardBg, RoundedCornerShape(10.dp))
+                        .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .clickable {
+                            searchQuery = "not: "
+                            try { searchFocusRequester.requestFocus() } catch (_: Exception) {}
+                            keyboardController?.show()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(text = "+ Not", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .background(cardBg, RoundedCornerShape(10.dp))
+                        .border(1.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .clickable {
+                            searchQuery = "gorev: "
+                            try { searchFocusRequester.requestFocus() } catch (_: Exception) {}
+                            keyboardController?.show()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(text = "✓ Google Görev", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
 
             if (mathResult != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Card(colors = CardDefaults.cardColors(containerColor = accentColor.copy(alpha = 0.16f)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                     Text(text = "HESAP SONUCU: $mathResult", color = accentColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
+                }
+            }
+
+            if ((searchQuery.startsWith("gorev:", ignoreCase = true) || searchQuery.startsWith("görev:", ignoreCase = true)) && searchQuery.length > 6) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        val taskTxt = searchQuery.substringAfter(":").trim()
+                        searchQuery = ""
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                        sendToGoogleTasks(context, taskTxt)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Google Görevler'e Ekle ↗", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
 
@@ -1168,6 +1252,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                             quickNotes.add(searchQuery.substring(4).trim())
                             saveNotes()
                             searchQuery = ""
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
                         modifier = Modifier.weight(1f)
@@ -1177,6 +1263,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                         onClick = {
                             val txt = searchQuery.substring(4).trim()
                             searchQuery = ""
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
                             sendTextToSelectedNoteApp(context, txt)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = cardBg, contentColor = accentColor),
@@ -1191,6 +1279,8 @@ fun CyberHubScreen(appWidgetManager: AppWidgetManager, appWidgetHost: AppWidgetH
                     onClick = {
                         val txt = searchQuery.substring(5).trim()
                         searchQuery = ""
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
                         sendTextToSelectedNoteApp(context, txt)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = bgTop),
